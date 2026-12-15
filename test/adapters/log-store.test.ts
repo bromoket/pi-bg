@@ -176,6 +176,29 @@ describe("fs log store", () => {
     expect(w.degraded).toBeNull();
   });
 
+  // A name planted as a symbolic link (possible when output.logDir is a shared directory) must not redirect the logs.
+  it("refuses a log file that is a symbolic link and writes nothing through it", () => {
+    const base = tmp();
+    const target = join(tmp(), "victim");
+    fs.writeFileSync(target, "keep");
+    fs.mkdirSync(join(base, "s"), { recursive: true, mode: 0o700 });
+    fs.symlinkSync(target, join(base, "s", "bg1.log"));
+    const s = createFsLogStore({ baseDir: base, sessionId: "s", maxLogBytes: 1e6 });
+    const w = s.open("bg1");
+    expect("error" in w && w.error).toMatch(/Cannot open log file/);
+    expect(fs.readFileSync(target, "utf8")).toBe("keep");
+  });
+
+  it("refuses a session directory that is a symbolic link", () => {
+    const base = tmp();
+    const elsewhere = tmp();
+    fs.symlinkSync(elsewhere, join(base, "s"));
+    const s = createFsLogStore({ baseDir: base, sessionId: "s", maxLogBytes: 1e6 });
+    const w = s.open("bg1");
+    expect("error" in w && w.error).toMatch(/symbolic link/);
+    expect(fs.readdirSync(elsewhere)).toEqual([]);
+  });
+
   it("10 MB through the writer is stored without loss", async () => {
     const s = createFsLogStore({ baseDir: tmp(), sessionId: "s", maxLogBytes: 1e9 });
     const w = open(s);
