@@ -6,7 +6,7 @@ Background tasks for the [Pi coding agent](https://github.com/earendil-works/pi)
 
 ## This fork: Linux pilot (bromoket/pi-bg, branch `bromo`)
 
-Pi loads `src/pilot.ts`, which runs pi-bg with `PILOT_POLICY` (`src/pi/policy.ts`): the model gets `bash`, `bg_status`, `bg_output`, `bg_wait` and `bg_kill` of one task by id. There is no `bg_adopt`, `bg_write`/`stdin`, `bg_monitor`, `all` or custom signal, and no per-call handoff time: the foreground budget is the operator's (`bgTimeoutSeconds`, default 30 s). Operator limits come from `pi-bg.json`, for example `notify.delivery` `nextTurn` with `wake` false, `maxRunningTasks`, `output.maxLogBytes` and the new `output.maxTotalLogBytes` (0 = no total budget). Log files are opened without following symbolic links. `src/index.ts` keeps the upstream surface.
+Pi loads `src/pilot.ts`, which runs pi-bg with `PILOT_POLICY` (`src/pi/policy.ts`): the model gets `bash`, `bg_status`, `bg_output`, `bg_wait` and `bg_kill` of one task by id. There is no `bg_adopt`, `bg_write`/`stdin`, `bg_monitor`, `all` or custom signal, and no per-call handoff time: the foreground budget is the operator's (`bgTimeoutSeconds`, default 30 s). Operator limits come from `pi-bg.json`, for example `notify.delivery` `nextTurn` with `wake` false, `maxRunningTasks`, `output.maxLogBytes` and the new `output.maxTotalLogBytes` (0 = no total budget). Log files are opened without following symbolic links. The pilot is active only in Pi's interactive terminal: print, json and rpc runs keep the built-in bash (a background request is refused with the reason), and a pi-subagents child (`PI_SUBAGENT_CHILD=1`) registers nothing. `src/index.ts` keeps the upstream surface.
 
 ## Status
 

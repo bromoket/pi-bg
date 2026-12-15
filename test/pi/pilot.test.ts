@@ -31,6 +31,20 @@ describe("pilot entry", () => {
     expect([...pi.tools.keys()].sort()).toEqual(["bash", "bg_kill", "bg_output", "bg_status", "bg_wait"]);
   });
 
+  it("registers nothing in a subagent child, which keeps Pi's own bash", () => {
+    const saved = process.env.PI_SUBAGENT_CHILD;
+    process.env.PI_SUBAGENT_CHILD = "1";
+    try {
+      const pi = new FakePi();
+      piBgPilot(pi.asExtensionAPI());
+      expect([...pi.tools.keys()]).toEqual([]);
+      expect(pi.commands.size).toBe(0);
+    } finally {
+      if (saved === undefined) delete process.env.PI_SUBAGENT_CHILD;
+      else process.env.PI_SUBAGENT_CHILD = saved;
+    }
+  });
+
   it("the upstream entry keeps every tool (negative control)", () => {
     const pi = new FakePi();
     piBg(pi.asExtensionAPI());
