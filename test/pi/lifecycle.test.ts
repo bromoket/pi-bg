@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskId } from "../../src/contract.js";
 import { installLifecycle, killAll, shutdownBoundMs, type LifecycleDeps } from "../../src/pi/lifecycle.js";
+import { PILOT_POLICY } from "../../src/pi/policy.js";
 import { FakePi } from "../fakes/index.js";
 import { w8Ctx, w8Services, w8Spec, w8Task } from "./w8-helpers.js";
 
@@ -114,6 +115,36 @@ describe("session_start", () => {
     expect(x.calls.keyInstalls).toBe(0);
     expect(gc).not.toHaveBeenCalled();
     expect(x.proc.listeners.size).toBe(0);
+  });
+});
+
+describe("pilot: interactive terminal only", () => {
+  for (const mode of ["print", "json", "rpc"]) {
+    it(`is inactive in ${mode} mode without a warning, and installs no key, GC or backstop`, async () => {
+      const x = setup();
+      x.h.s.policy = PILOT_POLICY;
+      const gc = vi.spyOn(x.h.logs, "gc");
+      await start(x, { mode });
+      expect(x.lc.inactiveReason()).toContain(`${mode} mode`);
+      expect(x.h.uiCalls).toEqual([]);
+      expect(x.calls.keyInstalls).toBe(0);
+      expect(gc).not.toHaveBeenCalled();
+      expect(x.proc.listeners.size).toBe(0);
+    });
+  }
+
+  it("is active in the interactive terminal", async () => {
+    const x = setup();
+    x.h.s.policy = PILOT_POLICY;
+    await start(x, { mode: "tui" });
+    expect(x.lc.inactiveReason()).toBeUndefined();
+    expect(x.calls.keyInstalls).toBe(1);
+  });
+
+  it("the upstream entry stays active in print mode (negative control)", async () => {
+    const x = setup();
+    await start(x, { mode: "print" });
+    expect(x.lc.inactiveReason()).toBeUndefined();
   });
 });
 

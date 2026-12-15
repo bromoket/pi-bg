@@ -61,7 +61,7 @@ export const alive = (pid: number) => {
 
 export interface ToolResult { id: string; name: string; isError: boolean; text: string; at: number }
 
-export async function createLive(config: Record<string, unknown> = {}, opts: { entry?: "index" | "pilot" } = {}) {
+export async function createLive(config: Record<string, unknown> = {}, opts: { entry?: "index" | "pilot"; mode?: "tui" | "print" } = {}) {
   const sdk = await import("@earendil-works/pi-coding-agent");
   const ai = await import("@earendil-works/pi-ai");
   const root = mkdtempSync(join(tmpdir(), "pi-bg-gated-"));
@@ -90,7 +90,8 @@ export async function createLive(config: Record<string, unknown> = {}, opts: { e
     cwd, agentDir, modelRuntime, model: faux.getModel(), settingsManager, resourceLoader,
     sessionManager: sdk.SessionManager.inMemory(cwd),
   });
-  await session.bindExtensions({});
+  // An SDK session reports print mode unless bound as the interactive terminal; the pilot is active only there.
+  await session.bindExtensions(opts.mode ? { mode: opts.mode } : {});
 
   const events: any[] = [];
   session.subscribe((e: any) => events.push({ ...e, _at: Date.now() }));

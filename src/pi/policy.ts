@@ -14,6 +14,8 @@ export interface ToolPolicy {
   killScope: "one" | "any";
   /** How the model is told that a task's end reaches it: `wake` (ending the turn is enough) or `next-turn` (with the next user prompt). */
   notices: "wake" | "next-turn";
+  /** Active only in Pi's interactive terminal; print, json and rpc runs keep the built-in bash unchanged. */
+  interactiveOnly: boolean;
 }
 
 export const UPSTREAM_POLICY: ToolPolicy = {
@@ -21,6 +23,7 @@ export const UPSTREAM_POLICY: ToolPolicy = {
   bashStdin: true,
   killScope: "any",
   notices: "wake",
+  interactiveOnly: false,
 };
 
 /** No adoption of foreign processes, no stdin, no output monitors, no bulk or custom-signal kills; task ends are reported with the next prompt. */
@@ -29,6 +32,7 @@ export const PILOT_POLICY: ToolPolicy = {
   bashStdin: false,
   killScope: "one",
   notices: "next-turn",
+  interactiveOnly: true,
 };
 
 export function policyOf(s: { policy?: ToolPolicy }): ToolPolicy {
