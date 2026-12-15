@@ -12,6 +12,8 @@
 
 - Fixed: on Linux the leftover sampler no longer reads every process's `/proc/<pid>/cmdline`, and the exit scan reads it only for processes that can be reported. A few processes mapping and unmapping memory heavily made those reads wait, so scans overran their 2.5 s bound and pi-bg warned that the process table could not be read (#61).
 
+- Fixed: `run_in_background` starts go through Pi's bash setup like foreground calls, so both get the same `shellCommandPrefix`, working directory and session environment (`PI_SESSION_ID`, `PI_PROVIDER`, `PI_MODEL`). Before, an explicit background start ran with Pi's own process environment, which in a Pi started from another Pi session names the outer session. A call that is already aborted, or whose `timeout` is not a positive number of seconds up to 2,147,483.647 (Pi's own limit), now starts nothing in either mode.
+
 - Fixed: on Linux the identity check of an adopted task or a leftover reads only `/proc/<pid>/stat`, as documented. It also read `cmdline`, which waits on the target's memory-map lock, so polling a process that maps and unmaps memory heavily froze the session for up to seconds at a time (#60).
 
 ## [0.3.0] - 2026-12-12

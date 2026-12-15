@@ -72,7 +72,7 @@ export default function piBg(pi: ExtensionAPI): void {
       shellPath = undefined;
     }
     const shell = resolveShell(shellPath);
-    // commandPrefix stays unset here: the per-call native bash tool is built with Pi's shellCommandPrefix and delivers "prefix\ncommand" (S2), and run_in_background prepends it itself, so adding it here would double it.
+    // The per-call native Bash tool applies shellCommandPrefix for both launch modes. Do not apply it again in the runner.
     runnerCache =
       "error" in shell
         ? createPiOpsRunner(createLocalBashOperations())
