@@ -9,9 +9,6 @@ const count = (description: string) => Type.Integer({ minimum: 0, description })
 export const BashParams = Type.Object({
   command: Type.String({ minLength: 1, description: "Shell command to run." }),
   timeout: Type.Optional(seconds("Hard kill limit in seconds, measured from start. Absent means no limit.")),
-  bg_timeout: Type.Optional(
-    seconds("Seconds the call may run in the foreground before it moves to the background. 0 disables the handoff. Keep it below timeout."),
-  ),
   run_in_background: Type.Optional(Type.Boolean({ description: "Start as a background task at once. Default false." })),
   notify: Type.Optional(
     Type.Union([Type.Literal("off"), Type.Literal("error"), Type.Literal("done")], {

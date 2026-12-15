@@ -118,9 +118,9 @@ describe("bash handoff result (toBashHandoffResult)", () => {
 const bashToolExists = existsSync(new URL("../../src/pi/bash-tool.ts", import.meta.url));
 if (!bashToolExists) console.log("[drift] src/pi/bash-tool.ts is absent on this branch: bash tool round trip skipped until it lands");
 describe.skipIf(!bashToolExists)("bash tool round trip (FakePi.callTool, fake runner)", () => {
-  async function bash() {
+  async function bash(over: Parameters<typeof w6bEnv>[0] = {}) {
     const { registerBashTool } = await import("../../src/pi/bash-tool.js");
-    const env = w6bEnv();
+    const env = w6bEnv(over);
     const pi = new FakePi();
     registerBashTool(pi.asExtensionAPI(), env.s);
     const call = (params: Record<string, unknown>) => pi.callTool("bash", params, { toolCallId: "c1", ctx: w6bCtx as never });
@@ -133,10 +133,10 @@ describe.skipIf(!bashToolExists)("bash tool round trip (FakePi.callTool, fake ru
     expect(checkResult("bash", r)).toEqual({ ok: true, why: "" });
     expect((r.structuredContent as { reason: string }).reason).toBe("requested");
   });
-  it("bg_timeout handoff result satisfies the handoff schema", async () => {
-    const { env, call } = await bash();
+  it("automatic (bg_timeout) handoff result satisfies the handoff schema", async () => {
+    const { env, call } = await bash({ config: { bgTimeoutSeconds: 1 } });
     env.runner.script([{ at: 0, chunk: "x\n" }]);
-    const p = call({ command: "sleep 99", bg_timeout: 1 });
+    const p = call({ command: "sleep 99" });
     await w6bFlush();
     env.clock.advance(1000);
     const r = await p;

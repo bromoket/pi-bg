@@ -69,7 +69,7 @@ pi install npm:@jszaday/pi-pelegate
 
 | Feature | What you get |
 | --- | --- |
-| Move to the background | `ctrl+b`, `/bg move`, `run_in_background`, and an automatic move after `bg_timeout` (30 s by default). [Keys](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#keys), [Tools](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#tools) |
+| Move to the background | `ctrl+b`, `/bg move`, `run_in_background`, and an automatic move after the operator's handoff time (`bgTimeoutSeconds` in `pi-bg.json` or `/bg timeout`, 30 s by default; the model cannot change it). [Keys](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#keys), [Tools](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#tools) |
 | Check on a task | `bg_status` and `bg_output`: state, runtime, exit code, tail or incremental output, stdout or stderr. [Tools](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#tools) |
 | Wait, stop, feed and watch | `bg_wait` (interruptible), `bg_kill`, `bg_write`, `bg_monitor`, `bg_adopt`. [Tools](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#tools) |
 | Notifications | The agent hears when a task completes or fails, once per task. [Configuration](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#configuration) |

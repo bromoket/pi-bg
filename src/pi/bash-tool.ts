@@ -36,7 +36,7 @@ function hardTimeoutMs(seconds: number | undefined): number | null {
 }
 
 const BG_DESCRIPTION =
-  " pi-bg additions: set run_in_background to start a command in the background at once, bg_timeout (seconds) to move a slow foreground command to the background without killing it, notify (off, error, done), description (task label) and stdin (true gives the command a writable stdin for bg_write).";
+  " pi-bg additions: set run_in_background to start a command in the background at once (a foreground command still running at the operator's handoff time moves there by itself, unkilled), notify (off, error, done), description (task label) and stdin (true gives the command a writable stdin for bg_write).";
 
 /** One in-flight foreground call: what the handoff needs to unblock the pending native `execute`. */
 interface Foreground {
@@ -118,8 +118,8 @@ export function registerBashTool(
       cwd,
       label: p.description,
       hardTimeoutMs: hardTimeoutMs(p.timeout),
+      // The operator owns the foreground budget (config, /bg timeout); a stale caller's bg_timeout is ignored.
       bgTimeoutMs: effectiveBgTimeoutMs({
-        callSeconds: p.bg_timeout,
         sessionSeconds: s.overrides.bgTimeoutSeconds,
         configSeconds: s.config().bgTimeoutSeconds,
       }),
@@ -252,8 +252,8 @@ export function registerBashTool(
       const cwd = ctx?.cwd || process.cwd();
       const inactiveText = s.inactiveReason?.();
       if (!s.config().enabled || inactiveText) {
-        // Pass-through: Pi's own bash with its default operations. A call that needs pi-bg (background, bg_timeout, notify) must not silently run in the foreground.
-        if (params.run_in_background === true || params.bg_timeout !== undefined || params.notify !== undefined || params.stdin !== undefined) {
+        // Pass-through: Pi's own bash with its default operations. A call that needs pi-bg (background, notify) must not silently run in the foreground.
+        if (params.run_in_background === true || params.notify !== undefined || params.stdin !== undefined) {
           const message = inactiveText ?? failure("disabled", { foreground: 1 });
           s.ui.notify(message, "error");
           throw new Error(message);

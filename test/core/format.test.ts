@@ -121,10 +121,10 @@ describe("bgCommandText (golden)", () => {
 });
 
 describe("handoffText (golden)", () => {
-  it("states the bg_timeout reason, the log and the follow-up tools", () => {
+  it("states the automatic handoff, the log and the follow-up tools", () => {
     expect(handoffText(task(), ["server up", "listening"], "bg_timeout")).toBe(
       [
-        "Still running after 30s (bg_timeout), so it was moved to the background as bg4. It was not killed. You will be notified when it ends (notify=done).",
+        "Still running after 30s, so it was moved to the background as bg4. It was not killed. You will be notified when it ends (notify=done).",
         "Last 2 lines:\nserver up\nlistening",
         "Log: /tmp/pi-bg-1000/s1/bg4.log.",
         "Use bg_wait, bg_output or bg_kill with id bg4. Note: changes the command makes to its working directory do not carry over.",
@@ -351,7 +351,7 @@ describe("failure texts (golden, one per code)", () => {
     ["bash_owned", { owner: "other-ext" }, "bash is registered by other-ext, which took precedence; pi-bg cannot add run_in_background or ctrl+b. Action: remove the other bash override to use pi-bg."],
     ["inactive", { reason: "bash is owned by other-ext", action: "remove the other bash override to use pi-bg" }, "pi-bg is inactive: bash is owned by other-ext. There are no background tasks. Action: remove the other bash override to use pi-bg."],
     ["disabled", {}, "pi-bg is inactive: pi-bg is disabled (--no-bg flag or enabled=false in pi-bg.json). There are no background tasks. Action: remove --no-bg or set enabled to true in pi-bg.json, then reload."],
-    ["disabled", { foreground: 1 }, "pi-bg is inactive: pi-bg is disabled (--no-bg flag or enabled=false in pi-bg.json). There are no background tasks. Action: remove --no-bg or set enabled to true in pi-bg.json, then reload, or run the command without run_in_background, bg_timeout and notify."],
+    ["disabled", { foreground: 1 }, "pi-bg is inactive: pi-bg is disabled (--no-bg flag or enabled=false in pi-bg.json). There are no background tasks. Action: remove --no-bg or set enabled to true in pi-bg.json, then reload, or run the command without run_in_background and notify."],
     ["bash_inactive", { owner: "other-ext" }, "pi-bg is inactive: bash is owned by other-ext. There are no background tasks. Action: remove the other bash override, then reload Pi."],
     ["write_no_stdin", { id: "bg4" }, "bg4 was not started with stdin, so it cannot take input. Action: start the command again with bash stdin true, then write with bg_write."],
     ["write_finished", { id: "bg4", state: "exited" }, "bg4 has already ended (exited), so it cannot take input. Action: use bg_output to read what it printed, or start the command again."],
@@ -392,9 +392,9 @@ describe("failure texts (golden, one per code)", () => {
 });
 
 describe("BASH_GUIDELINES", () => {
-  it("names the tools and the run_in_background and bg_timeout guidance", () => {
+  it("names the tools and the run_in_background guidance, but no per-call handoff time", () => {
     const text = BASH_GUIDELINES.join("\n");
-    for (const name of ["bg_status", "bg_output", "bg_wait", "bg_kill", "bg_monitor", "run_in_background", "bg_timeout"]) {
+    for (const name of ["bg_status", "bg_output", "bg_wait", "bg_kill", "bg_monitor", "run_in_background"]) {
       expect(text).toContain(name);
     }
   });

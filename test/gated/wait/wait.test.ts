@@ -15,9 +15,9 @@ const userTexts = (l: Live, needle: string) =>
 
 describe.skipIf(!!skip)("live bg_wait (real pi-bg in a real AgentSession)", () => {
   it("a steer releases bg_wait within 300 ms with user_message, delivered exactly once, task keeps running", async () => {
-    live = await createLive();
+    live = await createLive({ bgTimeoutSeconds: 1 });
     live.faux.setResponses([
-      live.toolTurn(live.call("bash", { command: "sleep 30", bg_timeout: 1 }, "b1")),
+      live.toolTurn(live.call("bash", { command: "sleep 30" }, "b1")),
       live.toolTurn(live.call("bg_wait", { timeout_s: 20 }, "w1")),
       live.text("noted"),
     ]);
@@ -41,9 +41,9 @@ describe.skipIf(!!skip)("live bg_wait (real pi-bg in a real AgentSession)", () =
   }, 40_000);
 
   it("Esc-equivalent abort releases bg_wait as aborted and leaves the task running", async () => {
-    live = await createLive();
+    live = await createLive({ bgTimeoutSeconds: 1 });
     live.faux.setResponses([
-      live.toolTurn(live.call("bash", { command: "sleep 30", bg_timeout: 1 }, "b1")),
+      live.toolTurn(live.call("bash", { command: "sleep 30" }, "b1")),
       live.toolTurn(live.call("bg_wait", { timeout_s: 20 }, "w1")),
       live.text("never"),
     ]);
@@ -62,9 +62,9 @@ describe.skipIf(!!skip)("live bg_wait (real pi-bg in a real AgentSession)", () =
   }, 40_000);
 
   it("a follow-up releases bg_wait too, delivered exactly once after the agent would have stopped", async () => {
-    live = await createLive();
+    live = await createLive({ bgTimeoutSeconds: 1 });
     live.faux.setResponses([
-      live.toolTurn(live.call("bash", { command: "sleep 30", bg_timeout: 1 }, "b1")),
+      live.toolTurn(live.call("bash", { command: "sleep 30" }, "b1")),
       live.toolTurn(live.call("bg_wait", { timeout_s: 20 }, "w1")),
       live.text("noted"),
       live.text("follow-up seen"),
@@ -81,9 +81,9 @@ describe.skipIf(!!skip)("live bg_wait (real pi-bg in a real AgentSession)", () =
   }, 40_000);
 
   it("a steer followed by Esc (interactive path: clearQueue then abort) is never delivered to the model", async () => {
-    live = await createLive();
+    live = await createLive({ bgTimeoutSeconds: 1 });
     live.faux.setResponses([
-      live.toolTurn(live.call("bash", { command: "sleep 30", bg_timeout: 1 }, "b1")),
+      live.toolTurn(live.call("bash", { command: "sleep 30" }, "b1")),
       live.toolTurn(live.call("bg_wait", { timeout_s: 20 }, "w1")),
       live.text("never"),
     ]);

@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLive, skipReason, sleep, until, type Live } from "../support/harness.js";
 
@@ -7,10 +9,10 @@ let live: Live | undefined;
 afterEach(async () => { await live?.cleanup(); live = undefined; });
 
 describe.skipIf(!!skip)("live handoff (real pi-bg in a real AgentSession)", () => {
-  it("bg_timeout moves a running bash call to the background; it keeps running; bg_status later shows exited", async () => {
-    live = await createLive();
+  it("the operator's handoff time moves a running bash call to the background; it keeps running; bg_status later shows exited", async () => {
+    live = await createLive({ bgTimeoutSeconds: 1 });
     live.faux.setResponses([
-      live.toolTurn(live.call("bash", { command: "sleep 2; echo done", bg_timeout: 1 }, "c1")),
+      live.toolTurn(live.call("bash", { command: "sleep 2; echo done" }, "c1")),
       live.text("ok"),
     ]);
     const t0 = Date.now();
@@ -31,10 +33,10 @@ describe.skipIf(!!skip)("live handoff (real pi-bg in a real AgentSession)", () =
     expect(done).not.toMatch(/background/);
   }, 30_000);
 
-  it("bg_timeout 0 keeps a quick call in the foreground while a parallel call hands off with its own id", async () => {
-    live = await createLive();
+  it("a quick call stays in the foreground while a parallel slow call hands off with its own id", async () => {
+    live = await createLive({ bgTimeoutSeconds: 1 });
     live.faux.setResponses([
-      live.toolTurn(live.call("bash", { command: "echo quick", bg_timeout: 0 }, "q1"), live.call("bash", { command: "sleep 3", bg_timeout: 1 }, "q2")),
+      live.toolTurn(live.call("bash", { command: "echo quick" }, "q1"), live.call("bash", { command: "sleep 3" }, "q2")),
       live.text("ok"),
     ]);
     await live.session.prompt("go");
@@ -47,9 +49,9 @@ describe.skipIf(!!skip)("live handoff (real pi-bg in a real AgentSession)", () =
   }, 30_000);
 
   it("abort before the handoff kills the foreground command's group and registers no background task", async () => {
-    live = await createLive();
+    live = await createLive({ bgTimeoutSeconds: 20 });
     live.faux.setResponses([
-      live.toolTurn(live.call("bash", { command: "echo tick1; sleep 3160 & sleep 3160", bg_timeout: 20 }, "a1")),
+      live.toolTurn(live.call("bash", { command: "echo tick1; sleep 3160 & sleep 3160" }, "a1")),
       live.text("never"),
     ]);
     const run = live.session.prompt("go");
@@ -68,9 +70,9 @@ describe.skipIf(!!skip)("live handoff (real pi-bg in a real AgentSession)", () =
   }, 40_000);
 
   it("a foreground command over `timeout` ends with the native timeout text, not a handoff", async () => {
-    live = await createLive();
+    live = await createLive({ bgTimeoutSeconds: 20 });
     live.faux.setResponses([
-      live.toolTurn(live.call("bash", { command: "echo hi; sleep 3161", timeout: 1, bg_timeout: 20 }, "t1")),
+      live.toolTurn(live.call("bash", { command: "echo hi; sleep 3161", timeout: 1 }, "t1")),
       live.text("ok"),
     ]);
     await live.session.prompt("go");
@@ -81,6 +83,32 @@ describe.skipIf(!!skip)("live handoff (real pi-bg in a real AgentSession)", () =
     expect(r.text).not.toMatch(/background/i);
     await until(() => pgrepCount(3161) === 0, 5000, "timed-out command to be killed");
   }, 40_000);
+
+  // Pilot policy: the default 30 s budget is the operator's. A stale caller's bg_timeout of 1 s changes nothing; the same process
+  // (one shell PID, each marker line written once) keeps running across the handoff, and the late exit reports its code.
+  it("default config: hands off at 30 s despite a stale bg_timeout, same PID across the handoff, no rerun", async () => {
+    live = await createLive();
+    const marker = join(live.cwd, "handoff-marker");
+    live.faux.setResponses([
+      live.toolTurn(live.call("bash", { command: `echo "before $$" >> handoff-marker; sleep 32; echo "after $$" >> handoff-marker; exit 3`, bg_timeout: 1 }, "h1")),
+      live.text("ok"),
+    ]);
+    const t0 = Date.now();
+    await live.session.prompt("go");
+    const r = live.toolResults().find((x) => x.id === "h1")!;
+    expect(r.isError).toBe(false);
+    expect(r.text).toMatch(/Still running after 30s, so it was moved to the background as bg1\. It was not killed\./);
+    expect(r.at - t0).toBeGreaterThanOrEqual(29_500);
+    expect(r.at - t0).toBeLessThan(31_500);
+    expect(readFileSync(marker, "utf8").trim().split("\n")).toHaveLength(1);
+    await until(() => readFileSync(marker, "utf8").trim().split("\n").length >= 2, 8000, "the same command to finish in the background");
+    const [before, after, ...rest] = readFileSync(marker, "utf8").trim().split("\n");
+    expect(rest).toEqual([]);
+    expect(before!.replace("before ", "")).toBe(after!.replace("after ", ""));
+    await sleep(500);
+    const done = (await liveStatus(live, "h2", { include_finished: true })).text;
+    expect(done).toMatch(/bg1\s+exited\s+\S+\s+3/);
+  }, 60_000);
 });
 
 // Exact match on the command line: the wrapping shell's own command line also contains "sleep N".
