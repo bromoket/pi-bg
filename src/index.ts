@@ -33,8 +33,11 @@ import { adoptHint, UPSTREAM_POLICY, type ToolPolicy } from "./pi/policy.js";
 
 const NOTIFICATION_TAIL_LINES = 10;
 
-/** `policy` sets the model's management surface; Pi calls this with `pi` only (the upstream surface). */
-export default function piBg(pi: ExtensionAPI, policy: ToolPolicy = UPSTREAM_POLICY): void {
+/**
+ * `policy` sets the model's management surface; Pi calls this with `pi` only (the upstream surface). `entryPath` is the file
+ * Pi loaded, which Pi names as the owner of our `bash`; another entry (src/pilot.ts) passes its own path.
+ */
+export default function piBg(pi: ExtensionAPI, policy: ToolPolicy = UPSTREAM_POLICY, entryPath: string = fileURLToPath(import.meta.url)): void {
   let config: BgConfig = DEFAULT_CONFIG; // until session_start loads the files and flags
   const getConfig = () => config;
 
@@ -196,7 +199,7 @@ export default function piBg(pi: ExtensionAPI, policy: ToolPolicy = UPSTREAM_POL
     bash: () => bash,
     installKey: (ctx, k) => installMoveKey(ctx, { registry, shells, ...k }),
     ui,
-    ownPath: fileURLToPath(import.meta.url),
+    ownPath: entryPath,
   });
   s.inactiveReason = lifecycle.inactiveReason;
 

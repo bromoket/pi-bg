@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 // Loaded by path (as Pi loads an installed package): real installs load by path, so the tests do the same (an inline factory reports `<inline:N>`, which the ownership check also treats as ours).
 const EXTENSION_PATH = fileURLToPath(new URL("../../../src/index.ts", import.meta.url));
+/** The fork's Pi entry (package.json pi.extensions): pi-bg with the pilot policy. */
+const PILOT_EXTENSION_PATH = fileURLToPath(new URL("../../../src/pilot.ts", import.meta.url));
 
 export const GATED = process.env.PI_BG_GATED === "1";
 
@@ -59,7 +61,7 @@ export const alive = (pid: number) => {
 
 export interface ToolResult { id: string; name: string; isError: boolean; text: string; at: number }
 
-export async function createLive(config: Record<string, unknown> = {}) {
+export async function createLive(config: Record<string, unknown> = {}, opts: { entry?: "index" | "pilot" } = {}) {
   const sdk = await import("@earendil-works/pi-coding-agent");
   const ai = await import("@earendil-works/pi-ai");
   const root = mkdtempSync(join(tmpdir(), "pi-bg-gated-"));
@@ -68,14 +70,16 @@ export async function createLive(config: Record<string, unknown> = {}) {
   mkdirSync(agentDir);
   mkdirSync(cwd);
   const logDir = join(root, "logs");
-  writeFileSync(join(agentDir, "pi-bg.json"), JSON.stringify({ output: { logDir }, ...config }));
+  // A test's own output settings keep the per-test logDir.
+  const output = { logDir, ...((config.output as Record<string, unknown> | undefined) ?? {}) };
+  writeFileSync(join(agentDir, "pi-bg.json"), JSON.stringify({ ...config, output }));
   const prevEnv = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agentDir;
 
   const faux = ai.fauxProvider({});
   const settingsManager = sdk.SettingsManager.inMemory();
   const resourceLoader = new sdk.DefaultResourceLoader({
-    cwd, agentDir, settingsManager, additionalExtensionPaths: [EXTENSION_PATH], noExtensions: true,
+    cwd, agentDir, settingsManager, additionalExtensionPaths: [opts.entry === "pilot" ? PILOT_EXTENSION_PATH : EXTENSION_PATH], noExtensions: true,
     noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
   });
   await resourceLoader.reload();
