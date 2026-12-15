@@ -172,7 +172,7 @@ function notifyText(level: NotifyLevel): string {
 
 /**
  * Result text of a handed-off bash command. `first` is true for the session's first handoff: only that one carries the follow-up reminder (tool names,
- * working directory), and a requested handoff after it is one line plus any output (#52). A bg_timeout or ctrl+b handoff always says the process was not killed.
+ * working directory), and a requested handoff after it is one line plus any output (#52). A bg_timeout or user (key) handoff always says the process was not killed.
  */
 export function handoffText(t: Task, tail: string[], reason: HandoffReason, first = true): string {
   const seconds = Math.round(((t.handoffAt ?? t.startedAt) - t.startedAt) / 1000);
@@ -184,7 +184,7 @@ export function handoffText(t: Task, tail: string[], reason: HandoffReason, firs
     reason === "bg_timeout"
       ? `Still running after ${seconds}s (bg_timeout), so it was moved to the background as ${t.id}. It was not killed. ${notice}`
       : reason === "user"
-        ? `The user moved it to the background with ctrl+b, so ${t.id} is running in the background. It was not killed. ${notice}`
+        ? `The user moved it to the background, so ${t.id} is running in the background. It was not killed. ${notice}`
         : first
           ? `${t.id} is running in the background. ${notice}`
           : `${t.id} started in the background (notify=${notifyText(t.spec.notify)}).`;
