@@ -1,6 +1,6 @@
 // Replacing `bash` tool (DESIGN sections 4, 5.1, 11). Foreground commands run through Pi's native bash tool,
-// built per call with a custom `exec` that delegates to the ProcessRunner; a handoff makes `exec` reject with a sentinel
-// error that this tool turns into a normal "moved to background" result. `run_in_background` skips the native tool.
+// built per call with a custom `exec` that delegates to the ProcessRunner. Both launch modes receive the native
+// prefix, cwd and session environment. A sentinel from `exec` returns an immediate job result without restarting it.
 
 import os from "node:os";
 import { createBashToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -20,6 +20,20 @@ export const FOREGROUND_LEFTOVER_WAIT_MS = 250;
 
 const SENTINEL_PREFIX = "pi-bg-handoff:";
 const HANDOFF_TAIL_LINES = 20;
+// Match Pi's local shell limit: a larger delay wraps to a near-immediate Node timer.
+const MAX_HARD_TIMEOUT_MS = 2_147_483_647;
+
+function hardTimeoutMs(seconds: number | undefined): number | null {
+  if (seconds === undefined) return null;
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    throw new Error("Invalid timeout: must be a finite number of seconds");
+  }
+  const ms = Math.ceil(seconds * 1000);
+  if (ms > MAX_HARD_TIMEOUT_MS) {
+    throw new Error(`Invalid timeout: maximum is ${MAX_HARD_TIMEOUT_MS / 1000} seconds`);
+  }
+  return ms;
+}
 
 const BG_DESCRIPTION =
   " pi-bg additions: set run_in_background to start a command in the background at once, bg_timeout (seconds) to move a slow foreground command to the background without killing it, notify (off, error, done), description (task label) and stdin (true gives the command a writable stdin for bg_write).";
@@ -103,7 +117,7 @@ export function registerBashTool(
       command: p.command,
       cwd,
       label: p.description,
-      hardTimeoutMs: p.timeout !== undefined && p.timeout > 0 ? Math.ceil(p.timeout * 1000) : null,
+      hardTimeoutMs: hardTimeoutMs(p.timeout),
       bgTimeoutMs: effectiveBgTimeoutMs({
         callSeconds: p.bg_timeout,
         sessionSeconds: s.overrides.bgTimeoutSeconds,
@@ -137,15 +151,6 @@ export function registerBashTool(
     }
   }
 
-  async function runBackground(toolCallId: string, p: BashArgs, cwd: string): Promise<AgentToolResult<Record<string, unknown>>> {
-    // This path skips the native tool, so the prefix is applied here the same way (native joins "prefix\ncommand").
-    const prefix = shellPrefix();
-    const r = startTask(s, specOf(toolCallId, p, cwd), prefix ? { runCommand: `${prefix}\n${p.command}` } : {});
-    if (!r.ok) throw new Error(r.message);
-    return handoffResult(r.task.id, "requested");
-  }
-
-  /** Builds the exec of one foreground call; the task is created when the native tool calls it. */
   /** Foreground calls' leftover scans, read by `execute` once the native result exists (issue #40). */
   const scans = new Map<string, { id: TaskId; done: Promise<void> }>();
 
@@ -176,6 +181,9 @@ export function registerBashTool(
   function makeExec(toolCallId: string, p: BashArgs) {
     return (command: string, cwd: string, o: { onData: (d: Buffer) => void; signal?: AbortSignal; env?: NodeJS.ProcessEnv }) =>
       new Promise<{ exitCode: number | null }>((resolve, reject) => {
+        // A pre-aborted request must not execute even the first part of the command.
+        if (o.signal?.aborted) return reject(new Error("aborted"));
+        const spec = specOf(toolCallId, p, cwd);
         let settled = false;
         const fg: Foreground = {
           taskId: "",
@@ -202,10 +210,10 @@ export function registerBashTool(
         };
 
         const env = o.env ? Object.fromEntries(Object.entries(o.env).filter((e): e is [string, string] => e[1] !== undefined)) : undefined;
-        const r = startTask(s, specOf(toolCallId, p, cwd), {
+        const r = startTask(s, spec, {
           runCommand: command,
           env,
-          hooks: {
+          hooks: spec.startInBackground ? undefined : {
             onData: (chunk) => {
               if (!fg.handedOff && !settled) o.onData(Buffer.from(chunk));
             },
@@ -218,6 +226,10 @@ export function registerBashTool(
         });
         if (!r.ok) return settle(() => reject(new Error(r.message)));
         fg.taskId = r.task.id;
+        if (spec.startInBackground) {
+          mechanism.trigger(fg, "requested");
+          return;
+        }
         scans.set(toolCallId, { id: r.task.id, done: r.leftoversDone });
         if (!settled) foregrounds.set(fg.taskId, fg);
         if (o.signal?.aborted) onAbort();
@@ -248,7 +260,6 @@ export function registerBashTool(
         }
         return createBashToolDefinition(cwd).execute(toolCallId, params, signal, onUpdate, ctx);
       }
-      if (params.run_in_background === true) return runBackground(toolCallId, params, cwd);
       const native = createBashToolDefinition(cwd, { operations: { exec: makeExec(toolCallId, params) }, commandPrefix: shellPrefix() });
       try {
         return await withLeftovers(toolCallId, await native.execute(toolCallId, params, signal, onUpdate, ctx));
