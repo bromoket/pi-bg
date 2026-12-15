@@ -59,6 +59,18 @@ describe("bash tool: foreground", () => {
     expect(state(env).spec.command).toBe("echo hi");
   });
 
+  it("passes the same authoritative session environment to an explicit background start", async () => {
+    const { env, call } = setup();
+    env.runner.script([{ at: 0, exit: EXIT0 }]);
+    await call({ command: "printf fixture" });
+    await call({ command: "printf fixture", run_in_background: true }, { id: "c2" });
+    const [foreground, background] = env.runner.started;
+    expect(foreground.env?.PI_SESSION_ID).toBe("sess");
+    expect(background.env?.PI_SESSION_ID).toBe("sess");
+    expect(background.cwd).toBe(foreground.cwd);
+    expect(background.command).toBe(foreground.command);
+  });
+
   it("maps a non-zero exit to the native error", async () => {
     const { env, call } = setup();
     env.runner.script([{ at: 0, chunk: "bad\n", exit: { code: 2, signal: null } }]);
@@ -175,6 +187,15 @@ describe("bash tool: handoff", () => {
 });
 
 describe("bash tool: hard timeout", () => {
+  it.each([0, 2_147_484])("does not start either launch form for invalid hard timeout %s", async (timeout) => {
+    const { env, call } = setup();
+    env.runner.script([{ at: 0, exit: EXIT0 }]);
+    env.runner.script([{ at: 0, exit: EXIT0 }]);
+    await expect(call({ command: "printf fixture", timeout })).rejects.toThrow(/Invalid timeout/);
+    await expect(call({ command: "printf fixture", timeout, run_in_background: true }, { id: "c2" })).rejects.toThrow(/Invalid timeout/);
+    expect(env.runner.started).toHaveLength(0);
+  });
+
   it("throws the native timeout text and records timed_out", async () => {
     const { env, call } = setup();
     env.runner.script([{ at: 0, chunk: "partial\n" }]);
@@ -227,14 +248,13 @@ describe("bash tool: abort", () => {
     expect(state(env)).toMatchObject({ state: "killed", killCause: "turn_abort" });
   });
 
-  it("a pre-aborted signal kills the started process", async () => {
+  it.each([false, true])("a pre-aborted Bash request does not start a process (background=%s)", async (run_in_background) => {
     const { env, call } = setup();
     const ac = new AbortController();
     ac.abort();
-    await expect(call({ command: "x" }, { signal: ac.signal })).rejects.toThrow(/aborted/);
-    await w6bFlush();
-    expect(env.runner.kills).toHaveLength(1);
-    expect(state(env).state).toBe("killed");
+    await expect(call({ command: "x", run_in_background }, { signal: ac.signal })).rejects.toThrow(/aborted/);
+    expect(env.runner.started).toHaveLength(0);
+    expect(env.s.registry.list()).toHaveLength(0);
   });
 
   it("abort after handoff does not kill the task", async () => {
