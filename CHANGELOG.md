@@ -10,6 +10,8 @@
 
 - Fixed: a process-table read that outlives its 2.5 s bound is no longer overlapped by the next one; later sampler ticks are skipped and exit scans wait for it. A read that times out is a miss (a skipped tick is not), and pi-bg warns only after `leftoverScanMisses` misses in a row (new setting, default 3), so one slow read no longer raises the warning. A read that never finishes is abandoned after `leftoverScanAbandonMs` (new setting, default 30000) so later reads are not blocked behind it. The warning now says that pi-bg keeps reading (#62).
 
+- Fixed: with `notify.delivery` `nextTurn`, interrupting the agent (Esc) no longer sends a second copy of a task notice that Pi already holds for the next prompt; the next prompt carries it once. Notices sent as `steer` or `followUp` and lost to Esc are still redelivered once.
+
 - Fixed: on Linux the leftover sampler no longer reads every process's `/proc/<pid>/cmdline`, and the exit scan reads it only for processes that can be reported. A few processes mapping and unmapping memory heavily made those reads wait, so scans overran their 2.5 s bound and pi-bg warned that the process table could not be read (#61).
 
 - Fixed: on Linux the identity check of an adopted task or a leftover reads only `/proc/<pid>/stat`, as documented. It also read `cmdline`, which waits on the target's memory-map lock, so polling a process that maps and unmaps memory heavily froze the session for up to seconds at a time (#60).

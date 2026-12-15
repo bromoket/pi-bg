@@ -34,6 +34,7 @@ export class NotificationPolicy {
   private timer: TimerHandle | undefined;
   private readonly handled = new Set<TaskId>(); // once-only latch for terminal transitions
   private readonly redelivered = new Set<TaskId>(); // at most one redelivery per task
+  private readonly heldForNextTurn = new Set<TaskId>(); // sent as nextTurn: Pi's next-turn buffer survives Esc, so not lost
   private readonly shown = new Map<TaskId, string>(); // fingerprint of the tail each task's last sent notification carried (#52); a few bytes per task, not the lines
 
   constructor(
@@ -84,12 +85,13 @@ export class NotificationPolicy {
       if (this.queue.length === 0) this.clearTimer();
       this.deps.registry.dispatch(id, { type: "notify_status", status: "suppressed" });
     } else if (t.notifyStatus === "sent") {
-      this.deps.registry.dispatch(id, { type: "notify_status", status: "acked" });
+      this.markAcked([id]);
     }
   }
 
   markAcked(ids: TaskId[]): void {
     for (const id of ids) {
+      this.heldForNextTurn.delete(id);
       if (this.deps.registry.get(id)?.notifyStatus === "sent") {
         this.deps.registry.dispatch(id, { type: "notify_status", status: "acked" });
       }
@@ -97,11 +99,12 @@ export class NotificationPolicy {
   }
 
   // After an aborted run, messages sent but never acked are probably lost (Esc clears
-  // the queues). Redeliver each such task once, as nextTurn, without waking.
+  // the steer and follow-up queues). Redeliver each such task once, as nextTurn, without waking.
+  // A message sent as nextTurn is not lost: Pi still holds it for the next prompt.
   onAgentSettled(aborted: boolean): void {
     if (!aborted) return;
     const lost = this.deps.registry.list().filter(
-      (t) => t.notifyStatus === "sent" && !t.notifyRedelivered && !this.redelivered.has(t.id),
+      (t) => t.notifyStatus === "sent" && !this.heldForNextTurn.has(t.id) && !t.notifyRedelivered && !this.redelivered.has(t.id),
     );
     if (lost.length === 0) return;
     for (const t of lost) {
@@ -126,8 +129,12 @@ export class NotificationPolicy {
     // Mark sent before sending: an ack (message_end) may arrive synchronously inside sink.send.
     const items = tasks.map((t) => this.deps.summarize(t));
     for (const item of items) this.shown.set(item.task.id, tailFingerprint(item.tail));
-    for (const t of tasks) this.deps.registry.dispatch(t.id, { type: "notify_status", status: "sent" });
-    this.deps.sink.send({ items, redelivery: false }, { deliverAs: this.deps.config.delivery, triggerTurn: this.deps.config.wake });
+    const { delivery, wake } = this.deps.config;
+    for (const t of tasks) {
+      if (delivery === "nextTurn") this.heldForNextTurn.add(t.id);
+      this.deps.registry.dispatch(t.id, { type: "notify_status", status: "sent" });
+    }
+    this.deps.sink.send({ items, redelivery: false }, { deliverAs: delivery, triggerTurn: wake });
   }
 
   // Drops the pending batch without sending (teardown: a message now would wake a dying session).
