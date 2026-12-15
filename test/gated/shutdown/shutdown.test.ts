@@ -20,10 +20,10 @@ describe.skipIf(!!skip)("live shutdown (real pi-bg, S6 matrix: session_shutdown 
   for (const [i, reason] of (["quit", "reload", "new", "resume"] as const).entries()) {
     const n = 3141 + i;
     it(`session_shutdown(${reason}) leaves no task process, including a grandchild`, async () => {
-      live = await createLive();
+      live = await createLive({ bgTimeoutSeconds: 1 });
       // a shell with a background grandchild, both in the task's process group
       live.faux.setResponses([
-        live.toolTurn(live.call("bash", { command: `sleep ${n} & sleep ${n}`, bg_timeout: 1 }, "b1")),
+        live.toolTurn(live.call("bash", { command: `sleep ${n} & sleep ${n}` }, "b1")),
         live.text("started"),
       ]);
       await live.session.prompt("go");
@@ -39,8 +39,8 @@ describe.skipIf(!!skip)("live shutdown (real pi-bg, S6 matrix: session_shutdown 
   }
 
   it("negative control: before shutdown both processes are alive", async () => {
-    live = await createLive();
-    live.faux.setResponses([live.toolTurn(live.call("bash", { command: "sleep 3150 & sleep 3150", bg_timeout: 1 }, "b1")), live.text("ok")]);
+    live = await createLive({ bgTimeoutSeconds: 1 });
+    live.faux.setResponses([live.toolTurn(live.call("bash", { command: "sleep 3150 & sleep 3150" }, "b1")), live.text("ok")]);
     await live.session.prompt("go");
     await until(() => procs(3150) >= 2, 5000, "processes running");
     expect(procs(3150)).toBeGreaterThanOrEqual(2);

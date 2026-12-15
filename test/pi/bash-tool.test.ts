@@ -29,10 +29,18 @@ describe("bash tool: foreground", () => {
   it("registers bash with the pi-bg schema and guidelines", () => {
     const { pi } = setup();
     const tool = pi.tools.get("bash")!;
-    expect(Object.keys((tool.parameters as { properties: object }).properties)).toEqual(
-      expect.arrayContaining(["command", "timeout", "bg_timeout", "run_in_background", "notify", "description"]),
-    );
+    const keys = Object.keys((tool.parameters as { properties: object }).properties);
+    expect(keys).toEqual(expect.arrayContaining(["command", "timeout", "run_in_background", "notify", "description"]));
     expect(tool.promptGuidelines?.some((g) => /run_in_background/.test(g))).toBe(true);
+  });
+
+  // Pilot policy: the operator owns the foreground budget (config or /bg timeout); the model cannot move it.
+  it("offers the model no per-call handoff time in the schema, description or guidelines", () => {
+    const { pi } = setup();
+    const tool = pi.tools.get("bash")!;
+    expect(Object.keys((tool.parameters as { properties: object }).properties)).not.toContain("bg_timeout");
+    expect(tool.description).not.toMatch(/bg_timeout/);
+    expect((tool.promptGuidelines ?? []).join("\n")).not.toMatch(/bg_timeout/);
   });
 
   it("returns the native result unchanged on completion and records the task", async () => {
@@ -99,19 +107,22 @@ describe("bash tool: handoff", () => {
     expect(env.s.runtime.get("bg1")!.tail.lines(5)).toEqual(["a", "late"]);
   });
 
-  it("per-call bg_timeout and session override take precedence over the config", async () => {
-    const { env, call } = setup();
-    env.s.overrides.bgTimeoutSeconds = 5;
-    const p = call({ command: "x" });
+  it("ignores a stale caller's bg_timeout: the config, then the session override, decide the handoff", async () => {
+    const { env, call } = setup({ config: { bgTimeoutSeconds: 30 } });
+    const p = call({ command: "x", bg_timeout: 2 });
     await w6bFlush();
-    expect(state(env).spec.bgTimeoutMs).toBe(5000);
-    env.clock.advance(5000);
-    await p;
-    const p2 = call({ command: "y", bg_timeout: 2 }, { id: "c2" });
-    await w6bFlush();
-    expect(state(env, "bg2").spec.bgTimeoutMs).toBe(2000);
+    expect(state(env).spec.bgTimeoutMs).toBe(30_000);
     env.clock.advance(2000);
-    await p2;
+    await w6bFlush();
+    expect(state(env).state).toBe("foreground");
+    env.clock.advance(28_000);
+    expect(text((await p) as never)).toBe("handoff bg1 bg_timeout");
+    env.s.overrides.bgTimeoutSeconds = 5;
+    const p2 = call({ command: "y", bg_timeout: 0 }, { id: "c2" });
+    await w6bFlush();
+    expect(state(env, "bg2").spec.bgTimeoutMs).toBe(5000);
+    env.clock.advance(5000);
+    expect(text((await p2) as never)).toBe("handoff bg2 bg_timeout later");
   });
 
   it("run_in_background returns at once with a requested handoff", async () => {
@@ -169,11 +180,11 @@ describe("bash tool: handoff", () => {
   });
 
   it("stops forwarding output to the native tool after the handoff", async () => {
-    const { env, pi } = setup();
+    const { env, pi } = setup({ config: { bgTimeoutSeconds: 5 } });
     env.runner.script([{ at: 0, chunk: "one\n" }, { at: 10_000, chunk: "two\n" }]);
     const updates: string[] = [];
     const exec = pi.tools.get("bash")!.execute as never as (...a: unknown[]) => Promise<never>;
-    const p = exec("c9", { command: "x", bg_timeout: 5 }, undefined, (u: { content: { text?: string }[] }) => updates.push(u.content[0]?.text ?? ""), w6bCtx);
+    const p = exec("c9", { command: "x" }, undefined, (u: { content: { text?: string }[] }) => updates.push(u.content[0]?.text ?? ""), w6bCtx);
     await w6bFlush();
     env.clock.advance(5000);
     await p;
@@ -209,25 +220,28 @@ describe("bash tool: hard timeout", () => {
     expect(state(env).state).toBe("timed_out");
   });
 
-  it("timeout <= bg_timeout: no handoff timer, the kill comes at timeout", async () => {
-    const { env, call } = setup();
-    const p = call({ command: "x", timeout: 10, bg_timeout: 10 });
-    const assertion = expect(p).rejects.toThrow(/timed out after 10 seconds/);
+  // The hard timeout and the 30 s foreground budget are independent: below or at the budget the kill comes first.
+  it.each([10, 30])("a hard timeout of %ss (at or below the 30 s budget): no handoff timer, the kill comes at timeout", async (timeout) => {
+    const { env, call } = setup({ config: { bgTimeoutSeconds: 30 } });
+    const p = call({ command: "x", timeout });
+    const assertion = expect(p).rejects.toThrow(new RegExp(`timed out after ${timeout} seconds`));
     await w6bFlush();
     expect(env.clock.pending()).toBe(1);
-    env.clock.advance(10_000);
+    env.clock.advance(timeout * 1000);
     await assertion;
     expect(state(env).handoffReason).toBeUndefined();
-    expect(state(env).spec.hardTimeoutMs).toBe(10_000);
+    expect(state(env).spec.hardTimeoutMs).toBe(timeout * 1000);
   });
 
-  it("timeout after handoff still kills the background task", async () => {
-    const { env, call } = setup();
-    const p = call({ command: "x", timeout: 60, bg_timeout: 10 });
+  it("a hard timeout above the budget: handed off at 30 s without a kill, then killed at its timeout", async () => {
+    const { env, call } = setup({ config: { bgTimeoutSeconds: 30 } });
+    const p = call({ command: "x", timeout: 60 });
     await w6bFlush();
-    env.clock.advance(10_000);
-    await p;
-    env.clock.advance(50_000);
+    env.clock.advance(30_000);
+    expect(text((await p) as never)).toBe("handoff bg1 bg_timeout");
+    expect(env.runner.kills).toEqual([]);
+    expect(env.runner.started).toHaveLength(1);
+    env.clock.advance(30_000);
     await w6bFlush();
     expect(env.runner.kills).toEqual(["term"]);
     expect(state(env).state).toBe("timed_out");
@@ -335,7 +349,6 @@ describe("bash tool: pass-through", () => {
 
   it.each([
     ["run_in_background", { run_in_background: true }],
-    ["bg_timeout", { bg_timeout: 1 }],
     ["notify", { notify: "done" }],
     ["stdin", { stdin: true }],
   ])("enabled=false rejects %s with the inactive text instead of running in the foreground", async (_n, extra) => {
@@ -344,6 +357,13 @@ describe("bash tool: pass-through", () => {
     expect(env.notices.some((n) => n.level === "error" && n.msg.includes("pi-bg is inactive"))).toBe(true);
     expect(env.runner.started).toHaveLength(0);
     expect(env.s.registry.list()).toHaveLength(0);
+  });
+
+  it("enabled=false runs a stale caller's bg_timeout call natively instead of refusing it", async () => {
+    const { env, call } = setup({ config: { enabled: false } });
+    const r = await call({ command: "echo native-stale", bg_timeout: 1 });
+    expect(text(r as never)).toContain("native-stale");
+    expect(env.runner.started).toHaveLength(0);
   });
 
   it("inactiveReason rejects run_in_background with that reason", async () => {

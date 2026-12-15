@@ -17,7 +17,7 @@ Requirements: Pi (`pi-coding-agent`) 1.10.0, the version it is tested against; N
 - `bg_wait` blocks the agent until a task ends, and is interrupted when a new steering message arrives, so the user is never locked out. Other extensions that queue messages for the agent can also interrupt it by emitting `pi-bg:wake` on `pi.events` (see DESIGN.md section 8.5).
 - Optional notifications to the agent when a task completes or fails.
 - Queries for status, output and tail, including runtime and separate stdout and stderr.
-- `bg_timeout`: a foreground command that runs longer than this moves to the background automatically. Default 30 s, overridable per call.
+- Handoff time (`bgTimeoutSeconds` in `pi-bg.json`, or `/bg timeout` for the session): a foreground command that runs longer than this moves to the background automatically. Default 30 s. It is the operator's setting: the model cannot change it per call.
 
 ## Install
 
@@ -53,7 +53,7 @@ Ask the agent: "Start the dev server in the background, then check that it came 
 
 ## Tools
 
-`bash` replaces the built-in `bash` tool and adds five parameters: `bg_timeout` (seconds the call may run in the foreground before it is moved to the background; `0` disables this for the call), `run_in_background` (start the command as a background task at once), `notify` (`off`, `error` or `done` for this task) `description` (a short label shown in task lists) and `stdin` (give the command a writable stdin for `bg_write`; default off, so a program that reads stdin sees end of input). A call that is moved to the background returns a normal result with the task id; the command is not killed.
+`bash` replaces the built-in `bash` tool and adds four parameters: `run_in_background` (start the command as a background task at once), `notify` (`off`, `error` or `done` for this task) `description` (a short label shown in task lists) and `stdin` (give the command a writable stdin for `bg_write`; default off, so a program that reads stdin sees end of input). A call that is moved to the background returns a normal result with the task id; the command is not killed.
 
 `bg_status` lists background tasks, or shows one task with the last lines of its output. It reports state, runtime, exit code and whether the task's notification has been delivered. A list shows running tasks first, most recent first, 10 per page (`limit`, `offset`); finished tasks are hidden unless `include_finished` is true.
 

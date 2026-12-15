@@ -17,7 +17,7 @@ import type {
 } from "../contract.js";
 
 export const BASH_GUIDELINES: string[] = [
-  "Background anything that may run long or near its timeout (builds, tests, servers, installs) so it keeps running while you continue and its output stays in a log, not your context. Use run_in_background true, or bg_timeout below timeout to hand off automatically.",
+  "Background anything that may run long or near its timeout (builds, tests, servers, installs) so it keeps running while you continue and its output stays in a log, not your context. Use run_in_background true; a foreground command still running at the handoff time moves to the background by itself, unkilled.",
   "You are notified when a task ends, so never sleep or poll. If you're only waiting on a task, end your turn (the notification wakes you) or call bg_wait.",
   "Check, read, stop and wait for tasks by id (e.g. bg3) with bg_status, bg_output, bg_kill and bg_wait.",
   "To wait for specific output (a ready message, an error) instead of polling bg_output, call bg_monitor on the task with a grep: matching new lines arrive as notifications.",
@@ -182,7 +182,7 @@ export function handoffText(t: Task, tail: string[], reason: HandoffReason, firs
       : `You will be notified when it ends (notify=${notifyText(t.spec.notify)}).`;
   const head =
     reason === "bg_timeout"
-      ? `Still running after ${seconds}s (bg_timeout), so it was moved to the background as ${t.id}. It was not killed. ${notice}`
+      ? `Still running after ${seconds}s, so it was moved to the background as ${t.id}. It was not killed. ${notice}`
       : reason === "user"
         ? `The user moved it to the background with ctrl+b, so ${t.id} is running in the background. It was not killed. ${notice}`
         : first
@@ -519,7 +519,7 @@ export function failure(code: FailureCode, ctx: Record<string, string | number>)
       return `Some background tasks did not exit within ${v(ctx, "seconds")} s of shutdown and were sent SIGKILL${ctx.pid === undefined ? "" : ` (pid ${v(ctx, "pid")})`}. Action: check for leftover processes with ps, and kill them manually if they remain.`;
     case "disabled": {
       // `foreground` = 1 when the call is bash (which could also run without the pi-bg parameters).
-      const extra = Number(ctx.foreground) === 1 ? ", or run the command without run_in_background, bg_timeout and notify" : "";
+      const extra = Number(ctx.foreground) === 1 ? ", or run the command without run_in_background and notify" : "";
       return failure("inactive", {
         reason: "pi-bg is disabled (--no-bg flag or enabled=false in pi-bg.json)",
         action: `remove --no-bg or set enabled to true in pi-bg.json, then reload${extra}`,
