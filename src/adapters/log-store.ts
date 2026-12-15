@@ -40,6 +40,9 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+/** Appends to a log file without following a symbolic link planted at its name. */
+const APPEND_NOFOLLOW = nodeFs.constants.O_WRONLY | nodeFs.constants.O_APPEND | nodeFs.constants.O_CREAT | (nodeFs.constants.O_NOFOLLOW ?? 0);
+
 export function createFsLogStore(opts: { baseDir: string; sessionId: string; maxLogBytes: number; io?: LogIo }): LogStore {
   const io: LogIo = opts.io ?? { writeSync: (fd, buf, off, len) => nodeFs.writeSync(fd, buf, off, len) };
   const sessionDir = join(opts.baseDir, opts.sessionId);
@@ -55,6 +58,11 @@ export function createFsLogStore(opts: { baseDir: string; sessionId: string; max
         if (unsafe) return unsafe;
       }
       nodeFs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
+      // A session directory planted as a link would redirect every log; check before chmod, which follows links.
+      const st = nodeFs.lstatSync(sessionDir);
+      if (st.isSymbolicLink() || !st.isDirectory()) {
+        return `Refusing to use log directory ${sessionDir}: it is ${st.isSymbolicLink() ? "a symbolic link" : "not a directory"}. Remove it, or set output.logDir to a directory you own.`;
+      }
       nodeFs.chmodSync(sessionDir, 0o700);
       nodeFs.writeFileSync(join(sessionDir, "owner.pid"), String(process.pid), { mode: 0o600 });
       dirReady = true;
@@ -78,7 +86,7 @@ export function createFsLogStore(opts: { baseDir: string; sessionId: string; max
         let fd = fds.get(s);
         if (fd !== undefined) return fd;
         try {
-          fd = nodeFs.openSync(join(sessionDir, fileName(id, s)), "a", 0o600);
+          fd = nodeFs.openSync(join(sessionDir, fileName(id, s)), APPEND_NOFOLLOW, 0o600);
           nodeFs.fchmodSync(fd, 0o600);
           fds.set(s, fd);
           return fd;
