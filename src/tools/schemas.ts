@@ -21,6 +21,9 @@ export const BashParams = Type.Object({
   ),
 });
 
+/** bash without `stdin`, for a model that is not offered bg_write (src/pi/policy.ts). */
+export const BashParamsNoStdin = Type.Omit(BashParams, ["stdin"]);
+
 export const BgStatusParams = Type.Object({
   id: Type.Optional(Type.String({ description: "Task id such as bg3. Absent lists all tasks." })),
   tail_lines: Type.Optional(count("Output lines to include. Default 10 for one task, 0 for the list.")),
@@ -54,6 +57,12 @@ export const BgWaitParams = Type.Object({
     Type.Number({ minimum: 0, maximum: 3600, description: "Seconds to wait at most. Default 120, maximum 3600." }),
   ),
 });
+
+/** bg_kill of one task by id, nothing else (src/pi/policy.ts killScope one): `all` and `signal` are refused, not ignored. */
+export const BgKillOneParams = Type.Object(
+  { id: Type.String({ description: "Id of the background task to stop, such as bg3." }) },
+  { additionalProperties: false },
+);
 
 export const BgKillParams = Type.Object({
   id: Type.Optional(Type.String({ description: "Task id to kill. Give id or all, not both." })),

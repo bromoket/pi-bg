@@ -40,12 +40,32 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+/** Bytes of the log files (`*.log`, regular files only, links not followed) in the session directories under `baseDir`: what the total budget counts. */
+function usedBytes(baseDir: string): number {
+  let used = 0;
+  for (const name of nodeFs.readdirSync(baseDir)) {
+    const dir = join(baseDir, name);
+    try {
+      if (!nodeFs.lstatSync(dir).isDirectory()) continue;
+      for (const f of nodeFs.readdirSync(dir)) {
+        const st = nodeFs.lstatSync(join(dir, f));
+        if (st.isFile() && f.endsWith(".log")) used += st.size;
+      }
+    } catch { /* an entry that vanished or cannot be read counts as empty */ }
+  }
+  return used;
+}
+
 /** Appends to a log file without following a symbolic link planted at its name. */
 const APPEND_NOFOLLOW = nodeFs.constants.O_WRONLY | nodeFs.constants.O_APPEND | nodeFs.constants.O_CREAT | (nodeFs.constants.O_NOFOLLOW ?? 0);
 
-export function createFsLogStore(opts: { baseDir: string; sessionId: string; maxLogBytes: number; io?: LogIo }): LogStore {
+/** `maxTotalLogBytes` 0 or absent: no total budget, only the per-log `maxLogBytes`. */
+export function createFsLogStore(opts: { baseDir: string; sessionId: string; maxLogBytes: number; maxTotalLogBytes?: number; io?: LogIo }): LogStore {
   const io: LogIo = opts.io ?? { writeSync: (fd, buf, off, len) => nodeFs.writeSync(fd, buf, off, len) };
   const sessionDir = join(opts.baseDir, opts.sessionId);
+  const totalBudget = opts.maxTotalLogBytes && opts.maxTotalLogBytes > 0 ? opts.maxTotalLogBytes : 0;
+  /** Bytes the total budget counts: measured on disk at each open, then raised by this store's own writes. */
+  let budgetUsed = 0;
   let dirReady = false;
 
   function ensureDir(): string | undefined {
@@ -79,6 +99,12 @@ export function createFsLogStore(opts: { baseDir: string; sessionId: string; max
       if (!ID_RE.test(id)) return { error: `Invalid task id for a log file: ${id}. Use ids of the form bg<N>.` };
       const err = ensureDir();
       if (err) return { error: err };
+      if (totalBudget > 0) {
+        budgetUsed = usedBytes(opts.baseDir);
+        if (budgetUsed >= totalBudget) {
+          return { error: `The total log budget of ${totalBudget} bytes is used up (${budgetUsed} bytes under ${opts.baseDir}). Output is kept in memory only. Logs of ended sessions are removed after output.logRetentionDays; raise output.maxTotalLogBytes to keep more.` };
+        }
+      }
       const fds = new Map<StreamName, number>();
       let degraded: string | null = null;
       let capped = false;
@@ -119,20 +145,31 @@ export function createFsLogStore(opts: { baseDir: string; sessionId: string; max
           if (closed || degraded || capped || chunk.length === 0) return; // a late write after close() must not reopen a file
           try {
             let data = chunk;
-            if (written + data.length > opts.maxLogBytes) {
-              data = data.subarray(0, Math.max(0, opts.maxLogBytes - written));
+            const targets: StreamName[] = stream === "combined" ? ["combined"] : ["combined", stream];
+            const perLog = opts.maxLogBytes - written;
+            // A split stream lands in two files, so the total budget is shared between them.
+            const perTotal = totalBudget > 0 ? Math.floor((totalBudget - budgetUsed) / targets.length) : Number.POSITIVE_INFINITY;
+            let reason: "log" | "total" | undefined;
+            if (data.length > Math.min(perLog, perTotal)) {
+              reason = perTotal < perLog ? "total" : "log";
+              data = data.subarray(0, Math.max(0, Math.min(perLog, perTotal)));
               capped = true;
             }
-            const targets: StreamName[] = stream === "combined" ? ["combined"] : ["combined", stream];
             for (const t of targets) {
               const fd = open(t);
               if (fd === undefined) return;
               writeAll(fd, data);
             }
             written += data.length;
+            budgetUsed += data.length * targets.length;
             if (capped) {
-              const marker = Buffer.from(`\n[pi-bg: log size limit of ${opts.maxLogBytes} bytes reached; further output is not written to this file]\n`);
+              const marker = Buffer.from(
+                reason === "total"
+                  ? `\n[pi-bg: total log budget of ${totalBudget} bytes reached; further output is not written to this file]\n`
+                  : `\n[pi-bg: log size limit of ${opts.maxLogBytes} bytes reached; further output is not written to this file]\n`,
+              );
               for (const fd of fds.values()) writeAll(fd, marker);
+              budgetUsed += marker.length * fds.size;
             }
           } catch (e) {
             degraded = `Log write failed: ${(e as Error).message}. Output is kept in memory only; free disk space or fix permissions.`;

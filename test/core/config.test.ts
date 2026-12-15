@@ -42,7 +42,7 @@ describe("parseConfig defaults and precedence", () => {
       notify: { default: "off", delivery: "nextTurn", wake: false, batchMs: 0 },
       key: "ctrl+x", hintAfterMs: 0,
       wait: { defaultTimeoutSeconds: 10, maxTimeoutSeconds: 20 },
-      output: { tailLines: 5, maxBytes: 100, ringBytes: 200, maxLogBytes: 300, logRetentionDays: 0, logDir: "/tmp/x" },
+      output: { tailLines: 5, maxBytes: 100, ringBytes: 200, maxLogBytes: 300, maxTotalLogBytes: 400, logRetentionDays: 0, logDir: "/tmp/x" },
       maxRunningTasks: 2, leftoverScanMisses: 1, leftoverScanAbandonMs: 5000, kill: { termGraceMs: 0 }, lifecycle: { keepOnReload: true }, leftovers: "stop",
     };
     const { config, warnings } = parseConfig({ global: full });

@@ -17,7 +17,7 @@
     "node": ">=22.19.0"
   },
   "pi": {
-    "extensions": ["./src/index.ts"]
+    "extensions": ["./src/pilot.ts"]
   },
   "main": "./src/index.ts",
   "publishConfig": {

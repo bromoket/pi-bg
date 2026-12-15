@@ -4,11 +4,12 @@ import type { KillSignal, StreamName, Task, TaskId, TaskSummary } from "../contr
 import { failure } from "../core/format.js";
 import { grepLines, normalizeForDisplay } from "../core/tail.js";
 import { compareForDisplay, isTerminal } from "../core/task.js";
-import { SCHEMAS, type BgAdoptArgs, type BgKillArgs, type BgMonitorArgs, type BgOutputArgs, type BgStatusArgs, type BgWaitArgs, type BgWriteArgs } from "../tools/schemas.js";
+import { BgKillOneParams, SCHEMAS, type BgAdoptArgs, type BgKillArgs, type BgMonitorArgs, type BgOutputArgs, type BgStatusArgs, type BgWaitArgs, type BgWriteArgs } from "../tools/schemas.js";
 import { killTasks } from "./kill.js";
 import { adoptLeftover } from "./adopt.js";
 import { toAdoptResult, toKillResult, toMonitorResult, toOutputResult, toStatusResult, toWaitResult, toWriteResult } from "./results.js";
 import type { Services, TaskRuntime } from "./runtime.js";
+import { adoptHint, policyOf, type BgToolName } from "./policy.js";
 
 const DEFAULT_STATUS_TAIL = 10;
 const DEFAULT_STATUS_LIMIT = 10;
@@ -108,7 +109,7 @@ async function status(s: Services, p: BgStatusArgs, ctx: ExtensionContext): Prom
     sawTerminal(s, [t]);
     const n = p.tail_lines ?? DEFAULT_STATUS_TAIL;
     const tail = await tailOf(s, t, n);
-    return toStatusResult([s.registry.summarize(t, tail)], tail);
+    return toStatusResult([s.registry.summarize(t, tail)], tail, undefined, { adoptHint: adoptHint(policyOf(s)) });
   }
   const all = s.registry.list();
   const listed = all.filter((t) => p.include_finished === true || !isTerminal(t));
@@ -121,7 +122,7 @@ async function status(s: Services, p: BgStatusArgs, ctx: ExtensionContext): Prom
     total: listed.length,
     offset,
     hiddenFinished: all.length - listed.length,
-  });
+  }, { adoptHint: adoptHint(policyOf(s)) });
 }
 
 interface Read {
@@ -319,7 +320,16 @@ async function monitor(s: Services, p: BgMonitorArgs, ctx: ExtensionContext): Pr
   return toMonitorResult({ id: t.id, monitoring: true, ...(p.grep !== undefined ? { grep: p.grep } : {}), maxNotifications, replaced });
 }
 
-export function registerBgTools(pi: ExtensionAPI, s: Services): void {
+export function registerBgTools(hostPi: ExtensionAPI, s: Services): void {
+  const policy = policyOf(s);
+  // Tools outside the policy are not registered at all, so the model never sees them.
+  const pi: Pick<ExtensionAPI, "registerTool"> = {
+    registerTool: ((def: { name: string }) => {
+      if (policy.bgTools.has(def.name as BgToolName)) hostPi.registerTool(def as Parameters<ExtensionAPI["registerTool"]>[0]);
+    }) as ExtensionAPI["registerTool"],
+  };
+  const nextTurn = policy.notices === "next-turn";
+  const killOne = policy.killScope === "one";
   pi.registerTool({
     name: "bg_adopt",
     label: "bg_adopt",
@@ -349,8 +359,9 @@ export function registerBgTools(pi: ExtensionAPI, s: Services): void {
   pi.registerTool({
     name: "bg_wait",
     label: "bg_wait",
-    description:
-      "Wait until background tasks end (mode any or all), the timeout passes, or the user sends a message. Background tasks keep running when the wait ends early. Prefer ending your turn: you are notified when a task ends.",
+    description: nextTurn
+      ? "Wait until background tasks end (mode any or all), the timeout passes, or the user sends a message. Background tasks keep running when the wait ends early. Use it when you need a task's result before you continue; otherwise its end is reported with the next user prompt."
+      : "Wait until background tasks end (mode any or all), the timeout passes, or the user sends a message. Background tasks keep running when the wait ends early. Prefer ending your turn: you are notified when a task ends.",
     promptSnippet: "bg_wait: wait for background tasks to finish (returns early on a user message)",
     parameters: SCHEMAS.bg_wait,
     execute: (_id, params, signal, _onUpdate, ctx) => wait(s, params, signal, ctx),
@@ -358,9 +369,11 @@ export function registerBgTools(pi: ExtensionAPI, s: Services): void {
   pi.registerTool({
     name: "bg_kill",
     label: "bg_kill",
-    description: "Stop a background task by id, or every running one with all true (give exactly one). Sends SIGTERM (or the signal you choose), then SIGKILL after a grace period.",
-    promptSnippet: "bg_kill: stop one background task (id) or all of them (all)",
-    parameters: SCHEMAS.bg_kill,
+    description: killOne
+      ? "Stop one background task of this session by its id. Sends SIGTERM, then SIGKILL after a grace period."
+      : "Stop a background task by id, or every running one with all true (give exactly one). Sends SIGTERM (or the signal you choose), then SIGKILL after a grace period.",
+    promptSnippet: killOne ? "bg_kill: stop one background task (id)" : "bg_kill: stop one background task (id) or all of them (all)",
+    parameters: killOne ? BgKillOneParams : SCHEMAS.bg_kill,
     execute: (_id, params, _signal, _onUpdate, ctx) => kill(s, params, ctx),
   });
   pi.registerTool({

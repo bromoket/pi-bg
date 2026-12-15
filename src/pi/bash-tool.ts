@@ -6,9 +6,10 @@ import os from "node:os";
 import { createBashToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { AgentToolResult, ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import type { HandoffReason, TaskId, TaskSpec } from "../contract.js";
-import { BASH_GUIDELINES, failure, leftoversText } from "../core/format.js";
+import { BASH_GUIDELINES, failure, leftoversText, NEXT_TURN_BASH_GUIDELINES } from "../core/format.js";
 import { effectiveBgTimeoutMs, effectiveNotifyLevel } from "../core/timeout-policy.js";
-import { BashParams, type BashArgs } from "../tools/schemas.js";
+import { BashParams, BashParamsNoStdin, type BashArgs } from "../tools/schemas.js";
+import { adoptHint, policyOf } from "./policy.js";
 import { reportDelivered } from "./adopt.js";
 import { bashRenderResult } from "./bash-render.js";
 import { toBashHandoffResult } from "./results.js";
@@ -35,8 +36,10 @@ function hardTimeoutMs(seconds: number | undefined): number | null {
   return ms;
 }
 
-const BG_DESCRIPTION =
-  " pi-bg additions: set run_in_background to start a command in the background at once (a foreground command still running at the operator's handoff time moves there by itself, unkilled), notify (off, error, done), description (task label) and stdin (true gives the command a writable stdin for bg_write).";
+const BG_DESCRIPTION_HEAD =
+  " pi-bg additions: set run_in_background to start a command in the background at once (a foreground command still running at the operator's handoff time moves there by itself, unkilled), notify (off, error, done)";
+const BG_DESCRIPTION = `${BG_DESCRIPTION_HEAD}, description (task label) and stdin (true gives the command a writable stdin for bg_write).`;
+const BG_DESCRIPTION_NO_STDIN = `${BG_DESCRIPTION_HEAD} and description (task label).`;
 
 /** One in-flight foreground call: what the handoff needs to unblock the pending native `execute`. */
 interface Foreground {
@@ -91,6 +94,7 @@ export function registerBashTool(
   pi: ExtensionAPI,
   s: Services,
 ): { handoff(id: TaskId, reason: HandoffReason): boolean; handoffAllMovable(reason: HandoffReason): TaskId[] } {
+  const policy = policyOf(s);
   const mechanism = handoffMechanism();
   const foregrounds = new Map<TaskId, Foreground>();
   const nativeInfo = createBashToolDefinition(process.cwd());
@@ -125,7 +129,7 @@ export function registerBashTool(
       }),
       notify: effectiveNotifyLevel({ call: p.notify, session: s.overrides.notifyLevel, config: s.config().notify.default }),
       startInBackground: p.run_in_background === true,
-      ...(p.stdin === true && { stdin: true }),
+      ...(policy.bashStdin && p.stdin === true && { stdin: true }),
       toolCallId,
     };
   }
@@ -170,7 +174,7 @@ export function registerBashTool(
     s.clock.clearTimeout(timer);
     const extra = timedOut
       ? `The scan for processes left running by this command did not finish in time; bg_status with id ${scan.id} shows them if there are any.`
-      : leftoversText(s.registry.get(scan.id)?.leftovers, scan.id);
+      : leftoversText(s.registry.get(scan.id)?.leftovers, adoptHint(policy) ? scan.id : undefined);
     if (!extra) return result;
     if (!timedOut) reportDelivered(s, scan.id); // the pid is in front of the agent now (#46): the adoption window ends with its next turn
     const content = [...result.content];
@@ -240,10 +244,10 @@ export function registerBashTool(
   pi.registerTool({
     name: "bash",
     label: nativeInfo.label,
-    description: nativeInfo.description + BG_DESCRIPTION,
+    description: nativeInfo.description + (policy.bashStdin ? BG_DESCRIPTION : BG_DESCRIPTION_NO_STDIN),
     promptSnippet: nativeInfo.promptSnippet,
-    promptGuidelines: [...(nativeInfo.promptGuidelines ?? []), ...BASH_GUIDELINES],
-    parameters: BashParams,
+    promptGuidelines: [...(nativeInfo.promptGuidelines ?? []), ...(policy.notices === "next-turn" ? NEXT_TURN_BASH_GUIDELINES : BASH_GUIDELINES)],
+    parameters: policy.bashStdin ? BashParams : BashParamsNoStdin,
     renderShell: nativeInfo.renderShell,
     renderCall: nativeInfo.renderCall,
     renderResult: bashRenderResult(s, nativeInfo),
@@ -253,7 +257,7 @@ export function registerBashTool(
       const inactiveText = s.inactiveReason?.();
       if (!s.config().enabled || inactiveText) {
         // Pass-through: Pi's own bash with its default operations. A call that needs pi-bg (background, notify) must not silently run in the foreground.
-        if (params.run_in_background === true || params.notify !== undefined || params.stdin !== undefined) {
+        if (params.run_in_background === true || params.notify !== undefined || (policy.bashStdin && params.stdin !== undefined)) {
           const message = inactiveText ?? failure("disabled", { foreground: 1 });
           s.ui.notify(message, "error");
           throw new Error(message);
