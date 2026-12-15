@@ -52,6 +52,27 @@ describe.skipIf(!!skip)("live notification (real pi-bg in a real AgentSession)",
     expect(order.indexOf("custom")).toBeGreaterThan(order.indexOf("tool:slow"));
   }, 40_000);
 
+  it("Escape does not duplicate a completion already held for the next prompt (delivery nextTurn)", async () => {
+    live = await createLive({ notify: { delivery: "nextTurn", wake: false, batchMs: 0 } });
+    live.faux.setResponses([
+      live.toolTurn(live.call("bash", { command: "sleep 0.3; echo next-turn-fixture", run_in_background: true }, "background")),
+      live.toolTurn(live.call("bash", { command: "sleep 12", timeout: 15 }, "foreground")),
+      live.text("unused"),
+    ]);
+    const run = live.session.prompt("go");
+    await until(() => live!.events.some((e) => e.type === "tool_execution_start" && e.toolCallId === "foreground"), 5000, "foreground tool to start");
+    await sleep(900); // the background task has ended and its notice is held for the next prompt
+    live.session.clearQueue();
+    await live.session.abort();
+    await run.catch(() => undefined);
+    expect(customEnds(live)).toHaveLength(0);
+    const before = live.events.filter((e) => e.type === "agent_start").length;
+    live.faux.setResponses([live.text("saw it")]);
+    await live.session.prompt("next");
+    expect(customEnds(live)).toHaveLength(1);
+    expect(live.events.filter((e) => e.type === "agent_start")).toHaveLength(before + 1);
+  }, 20_000);
+
   it("Esc (clearQueue then abort) discards the queued steer; pi-bg redelivers it once with the next prompt", async () => {
     live = await createLive({ notify: { batchMs: 0 } });
     live.faux.setResponses([

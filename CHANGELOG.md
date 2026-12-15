@@ -10,6 +10,8 @@
 
 - Fixed: a process-table read that outlives its 2.5 s bound is no longer overlapped by the next one; later sampler ticks are skipped and exit scans wait for it. A read that times out is a miss (a skipped tick is not), and pi-bg warns only after `leftoverScanMisses` misses in a row (new setting, default 3), so one slow read no longer raises the warning. A read that never finishes is abandoned after `leftoverScanAbandonMs` (new setting, default 30000) so later reads are not blocked behind it. The warning now says that pi-bg keeps reading (#62).
 
+- Fixed: with `notify.delivery` `nextTurn`, interrupting the agent (Esc) no longer sends a second copy of a task notice that Pi already holds for the next prompt; the next prompt carries it once. Notices sent as `steer` or `followUp` and lost to Esc are still redelivered once.
+
 - Fixed: on Linux the leftover sampler no longer reads every process's `/proc/<pid>/cmdline`, and the exit scan reads it only for processes that can be reported. A few processes mapping and unmapping memory heavily made those reads wait, so scans overran their 2.5 s bound and pi-bg warned that the process table could not be read (#61).
 
 - Fixed: `run_in_background` starts go through Pi's bash setup like foreground calls, so both get the same `shellCommandPrefix`, working directory and session environment (`PI_SESSION_ID`, `PI_PROVIDER`, `PI_MODEL`). Before, an explicit background start ran with Pi's own process environment, which in a Pi started from another Pi session names the outer session. A call that is already aborted, or whose `timeout` is not a positive number of seconds up to 2,147,483.647 (Pi's own limit), now starts nothing in either mode.
