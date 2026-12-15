@@ -47,7 +47,9 @@ export function installNotifyHandlers(pi: ExtensionAPI, notify: NotificationPoli
     if (m.role === "custom" && m.customType === NOTIFICATION_TYPE && Array.isArray(m.details?.taskIds)) {
       notify.markAcked(m.details.taskIds);
       // The message reached the agent's context (not merely queued by sendMessage, which a followUp or nextTurn delivery holds back): the pids it lists were shown (#46).
-      for (const i of (m.details as Partial<NotificationDetails>).batch?.items ?? []) if (i.task.leftovers?.length) onLeftoversDelivered?.(i.task.id);
+      for (const i of (m.details as Partial<NotificationDetails>).batch?.items ?? []) {
+        if (i.cause !== "operator_stop" && i.task.leftovers?.length) onLeftoversDelivered?.(i.task.id);
+      }
     }
   });
   pi.on("agent_settled", (event) => {

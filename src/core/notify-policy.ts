@@ -10,8 +10,9 @@ import type {
 import type { TaskRegistry } from "./registry.js";
 
 const TERMINAL = new Set(["exited", "killed", "timed_out", "spawn_failed"]);
-// Kills the agent or user caused; they already know the outcome.
-const QUIET_KILLS: ReadonlySet<KillCause> = new Set<KillCause>(["bg_kill", "command", "shutdown", "turn_abort"]);
+// An explicit operator stop is reported separately from configurable completion notices.
+const QUIET_KILLS: ReadonlySet<KillCause> = new Set<KillCause>(["bg_kill", "shutdown", "turn_abort"]);
+const isOperatorStop = (t: Task): boolean => t.state === "killed" && t.killCause === "command";
 
 /** True when the outcome counts as an error: not a clean exit, a non-zero code or a signal. Shared by the "error" level and the renderer colour. */
 export function isErrorOutcome(t: Pick<Task, "state" | "exitCode" | "signal">): boolean {
@@ -56,6 +57,18 @@ export class NotificationPolicy {
     if (this.handled.has(t.id) || t.notifyStatus !== "none") return;
     this.handled.add(t.id);
 
+    if (isOperatorStop(t)) {
+      this.deps.registry.dispatch(t.id, { type: "notify_status", status: "pending" });
+      // Queue immediately so an explicit prompt just after /bg kill also sees it.
+      this.heldForNextTurn.add(t.id);
+      this.deps.registry.dispatch(t.id, { type: "notify_status", status: "sent" });
+      this.deps.sink.send({
+        items: [{ cause: "operator_stop", task: { id: t.id, state: "killed" }, tail: [] }],
+        redelivery: false,
+      }, { deliverAs: "nextTurn", triggerTurn: false });
+      return;
+    }
+
     if (!this.isDue(t)) {
       this.deps.registry.dispatch(t.id, { type: "notify_status", status: "suppressed" });
       return;
@@ -78,7 +91,7 @@ export class NotificationPolicy {
   // A tool result already told the agent about this terminal task.
   markAgentSaw(id: TaskId): void {
     const t = this.deps.registry.get(id);
-    if (!t || !TERMINAL.has(t.state)) return;
+    if (!t || !TERMINAL.has(t.state) || isOperatorStop(t)) return;
     if (t.notifyStatus === "none" || t.notifyStatus === "pending") {
       this.handled.add(id);
       this.queue = this.queue.filter((q) => q !== id);
