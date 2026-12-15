@@ -53,7 +53,7 @@ describe("levels versus outcomes", () => {
     ["done: hard timeout", "done", hard, true],
     ["done: spawn failure", "done", spawnFail, true],
     ["done: bg_kill", "done", killed("bg_kill"), false],
-    ["done: /bg kill", "done", killed("command"), false],
+    ["done: /bg kill", "done", killed("command"), true],
     ["done: shutdown", "done", killed("shutdown"), false],
     ["error: exit 0", "error", natural(0), false],
     ["error: exit 2", "error", natural(2), true],

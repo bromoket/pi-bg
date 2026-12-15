@@ -52,6 +52,54 @@ describe.skipIf(!!skip)("live notification (real pi-bg in a real AgentSession)",
     expect(order.indexOf("custom")).toBeGreaterThan(order.indexOf("tool:slow"));
   }, 40_000);
 
+  it("/bg kill gives the next user prompt one operator-stop notice without waking the agent", async () => {
+    live = await createLive({ notify: { default: "off", delivery: "steer", wake: true, batchMs: 0 } });
+    live.faux.setResponses([
+      live.toolTurn(live.call("bash", { command: "exec sleep 12", run_in_background: true }, "background")),
+      live.text("started"),
+    ]);
+    await live.session.prompt("go");
+    const runner = live.session.extensionRunner;
+    const command = runner.getCommand("bg");
+    expect(command).toBeDefined();
+    const started = () => live!.events.filter((e) => e.type === "agent_start").length;
+    const before = started();
+    await command!.handler("kill bg1", runner.createCommandContext());
+    await command!.handler("kill bg1", runner.createCommandContext());
+    live.session.clearQueue();
+    await live.session.abort();
+    expect(started()).toBe(before);
+    expect(customEnds(live)).toHaveLength(0);
+    live.faux.setResponses([live.text("saw stop")]);
+    await live.session.prompt("next");
+    expect(started()).toBe(before + 1);
+    const delivered = customEnds(live);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].message.content).toMatch(/bg1 was stopped by the operator/);
+    expect(delivered[0].message.details.batch.items).toEqual([{ task: { id: "bg1", state: "killed" }, cause: "operator_stop", tail: [] }]);
+  }, 20_000);
+
+  it("Escape does not duplicate a completion already reserved for the next prompt", async () => {
+    live = await createLive({ notify: { delivery: "nextTurn", wake: false, batchMs: 0 } });
+    live.faux.setResponses([
+      live.toolTurn(live.call("bash", { command: "sleep 0.3; echo next-turn-fixture", run_in_background: true }, "background")),
+      live.toolTurn(live.call("bash", { command: "sleep 12", timeout: 15 }, "foreground")),
+      live.text("unused"),
+    ]);
+    const run = live.session.prompt("go");
+    await until(() => live!.events.some((e) => e.type === "tool_execution_start" && e.toolCallId === "foreground"), 5000, "foreground tool to start");
+    await sleep(900);
+    live.session.clearQueue();
+    await live.session.abort();
+    await run.catch(() => undefined);
+    expect(customEnds(live)).toHaveLength(0);
+    const before = live.events.filter((e) => e.type === "agent_start").length;
+    live.faux.setResponses([live.text("saw it")]);
+    await live.session.prompt("next");
+    expect(customEnds(live)).toHaveLength(1);
+    expect(live.events.filter((e) => e.type === "agent_start")).toHaveLength(before + 1);
+  }, 20_000);
+
   it("Esc (clearQueue then abort) discards the queued steer; pi-bg redelivers it once with the next prompt", async () => {
     live = await createLive({ notify: { batchMs: 0 } });
     live.faux.setResponses([

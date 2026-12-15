@@ -413,6 +413,7 @@ export function notificationText(b: NotificationBatch): string {
     ? "Background task notification (sent again because the previous delivery was interrupted):"
     : "Background task notification:";
   const blocks = b.items.map((item) => {
+    if (item.cause === "operator_stop") return `${item.task.id} was stopped by the operator.`;
     const t = item.task;
     const name = t.label ? `${t.id} (${t.label})` : t.id;
     const line = `${name} ${outcomeText(t)} after ${formatRuntime(t.runtimeS)}.`;

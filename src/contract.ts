@@ -135,7 +135,9 @@ export interface TailBuffer {
 }
 
 // ---- notification ----
-export interface NotificationItem { task: TaskSummary; tail: string[]; }
+export type NotificationItem =
+  | { cause?: never; task: TaskSummary; tail: string[] }
+  | { cause: "operator_stop"; task: { id: TaskId; state: "killed" }; tail: [] };
 export interface NotificationBatch { items: NotificationItem[]; redelivery: boolean; }
 export interface NotificationSink {
   send(batch: NotificationBatch, opts: { deliverAs: "steer" | "followUp" | "nextTurn"; triggerTurn: boolean }): void;

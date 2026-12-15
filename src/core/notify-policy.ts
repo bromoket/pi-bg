@@ -10,8 +10,9 @@ import type {
 import type { TaskRegistry } from "./registry.js";
 
 const TERMINAL = new Set(["exited", "killed", "timed_out", "spawn_failed"]);
-// Kills the agent or user caused; they already know the outcome.
-const QUIET_KILLS: ReadonlySet<KillCause> = new Set<KillCause>(["bg_kill", "command", "shutdown", "turn_abort"]);
+// An explicit operator stop is reported separately from configurable completion notices.
+const QUIET_KILLS: ReadonlySet<KillCause> = new Set<KillCause>(["bg_kill", "shutdown", "turn_abort"]);
+const isOperatorStop = (t: Task): boolean => t.state === "killed" && t.killCause === "command";
 
 /** True when the outcome counts as an error: not a clean exit, a non-zero code or a signal. Shared by the "error" level and the renderer colour. */
 export function isErrorOutcome(t: Pick<Task, "state" | "exitCode" | "signal">): boolean {
@@ -34,6 +35,7 @@ export class NotificationPolicy {
   private timer: TimerHandle | undefined;
   private readonly handled = new Set<TaskId>(); // once-only latch for terminal transitions
   private readonly redelivered = new Set<TaskId>(); // at most one redelivery per task
+  private readonly sentForNextTurn = new Set<TaskId>(); // Pi's nextTurn buffer survives Escape
   private readonly shown = new Map<TaskId, string>(); // fingerprint of the tail each task's last sent notification carried (#52); a few bytes per task, not the lines
 
   constructor(
@@ -54,6 +56,18 @@ export class NotificationPolicy {
     if (t.handoffReason === undefined) return;
     if (this.handled.has(t.id) || t.notifyStatus !== "none") return;
     this.handled.add(t.id);
+
+    if (isOperatorStop(t)) {
+      this.deps.registry.dispatch(t.id, { type: "notify_status", status: "pending" });
+      // Queue immediately so an explicit prompt just after /bg kill also sees it.
+      this.sentForNextTurn.add(t.id);
+      this.deps.registry.dispatch(t.id, { type: "notify_status", status: "sent" });
+      this.deps.sink.send({
+        items: [{ cause: "operator_stop", task: { id: t.id, state: "killed" }, tail: [] }],
+        redelivery: false,
+      }, { deliverAs: "nextTurn", triggerTurn: false });
+      return;
+    }
 
     if (!this.isDue(t)) {
       this.deps.registry.dispatch(t.id, { type: "notify_status", status: "suppressed" });
@@ -77,19 +91,20 @@ export class NotificationPolicy {
   // A tool result already told the agent about this terminal task.
   markAgentSaw(id: TaskId): void {
     const t = this.deps.registry.get(id);
-    if (!t || !TERMINAL.has(t.state)) return;
+    if (!t || !TERMINAL.has(t.state) || isOperatorStop(t)) return;
     if (t.notifyStatus === "none" || t.notifyStatus === "pending") {
       this.handled.add(id);
       this.queue = this.queue.filter((q) => q !== id);
       if (this.queue.length === 0) this.clearTimer();
       this.deps.registry.dispatch(id, { type: "notify_status", status: "suppressed" });
     } else if (t.notifyStatus === "sent") {
-      this.deps.registry.dispatch(id, { type: "notify_status", status: "acked" });
+      this.markAcked([id]);
     }
   }
 
   markAcked(ids: TaskId[]): void {
     for (const id of ids) {
+      this.sentForNextTurn.delete(id);
       if (this.deps.registry.get(id)?.notifyStatus === "sent") {
         this.deps.registry.dispatch(id, { type: "notify_status", status: "acked" });
       }
@@ -101,7 +116,7 @@ export class NotificationPolicy {
   onAgentSettled(aborted: boolean): void {
     if (!aborted) return;
     const lost = this.deps.registry.list().filter(
-      (t) => t.notifyStatus === "sent" && !t.notifyRedelivered && !this.redelivered.has(t.id),
+      (t) => t.notifyStatus === "sent" && !this.sentForNextTurn.has(t.id) && !t.notifyRedelivered && !this.redelivered.has(t.id),
     );
     if (lost.length === 0) return;
     for (const t of lost) {
@@ -126,8 +141,12 @@ export class NotificationPolicy {
     // Mark sent before sending: an ack (message_end) may arrive synchronously inside sink.send.
     const items = tasks.map((t) => this.deps.summarize(t));
     for (const item of items) this.shown.set(item.task.id, tailFingerprint(item.tail));
-    for (const t of tasks) this.deps.registry.dispatch(t.id, { type: "notify_status", status: "sent" });
-    this.deps.sink.send({ items, redelivery: false }, { deliverAs: this.deps.config.delivery, triggerTurn: this.deps.config.wake });
+    const { delivery, wake } = this.deps.config;
+    for (const t of tasks) {
+      if (delivery === "nextTurn") this.sentForNextTurn.add(t.id);
+      this.deps.registry.dispatch(t.id, { type: "notify_status", status: "sent" });
+    }
+    this.deps.sink.send({ items, redelivery: false }, { deliverAs: delivery, triggerTurn: wake });
   }
 
   // Drops the pending batch without sending (teardown: a message now would wake a dying session).
