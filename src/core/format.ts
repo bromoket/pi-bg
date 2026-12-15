@@ -16,6 +16,13 @@ import type {
   WaitReason,
 } from "../contract.js";
 
+/** For a model that is not offered bg_monitor and whose task notices arrive with the next user prompt (src/pilot.ts). */
+export const NEXT_TURN_BASH_GUIDELINES: string[] = [
+  "Background anything that may run long or near its timeout (builds, tests, servers, installs) so it keeps running while you continue and its output stays in a log, not your context. Use run_in_background true; a foreground command still running at the handoff time moves to the background by itself, unkilled.",
+  "When a background task ends, a notice with its result reaches you with the next user prompt; it does not start a turn. Never sleep or poll: call bg_wait when you need a task's result before you continue.",
+  "Check, read, stop and wait for tasks by id (e.g. bg3) with bg_status, bg_output, bg_kill and bg_wait.",
+];
+
 export const BASH_GUIDELINES: string[] = [
   "Background anything that may run long or near its timeout (builds, tests, servers, installs) so it keeps running while you continue and its output stays in a log, not your context. Use run_in_background true; a foreground command still running at the handoff time moves to the background by itself, unkilled.",
   "You are notified when a task ends, so never sleep or poll. If you're only waiting on a task, end your turn (the notification wakes you) or call bg_wait.",
@@ -283,7 +290,10 @@ function pageNote(shown: number, page: StatusPage): string {
   return notes.join(" ");
 }
 
-export function summaryText(list: TaskSummary[], detailTail?: string[], page?: StatusPage): string {
+/** `adoptHint` false: leftover reports do not suggest bg_adopt (the model is not offered it). */
+export interface TextOptions { adoptHint?: boolean }
+
+export function summaryText(list: TaskSummary[], detailTail?: string[], page?: StatusPage, opts: TextOptions = {}): string {
   if (list.length === 0) {
     const none = page && page.total > 0 ? `No tasks at offset ${page.offset}.` : page && page.hiddenFinished > 0 ? "No background task is running." : "No background tasks in this session. Start one with bash and run_in_background true.";
     const note = page ? pageNote(0, page) : "";
@@ -299,7 +309,7 @@ export function summaryText(list: TaskSummary[], detailTail?: string[], page?: S
     if (t.pid !== undefined) head.push(`pid ${t.pid}.`);
     if (t.logPath) head.push(`Log: ${t.logPath}.`);
     if (t.logDegraded) head.push("Log writing failed; the output below is the in-memory tail only.");
-    if (t.leftovers) head.push(leftoversText(t.leftovers, t.id));
+    if (t.leftovers) head.push(leftoversText(t.leftovers, opts.adoptHint === false ? undefined : t.id));
     if (t.adopted) head.push(adoptedNote(t));
     const body = detailTail.length > 0 ? detailTail.join("\n") : "No output yet.";
     return `${head.join("\n")}\n${body}`;
@@ -408,7 +418,7 @@ function outcomeText(t: TaskSummary): string {
   return exitText(t);
 }
 
-export function notificationText(b: NotificationBatch): string {
+export function notificationText(b: NotificationBatch, opts: TextOptions = {}): string {
   const head = b.redelivery
     ? "Background task notification (sent again because the previous delivery was interrupted):"
     : "Background task notification:";
@@ -419,7 +429,7 @@ export function notificationText(b: NotificationBatch): string {
     const line = `${name} ${outcomeText(t)} after ${formatRuntime(t.runtimeS)}.`;
     const tail = item.tail.length > 0 ? item.tail.map((l) => `    ${l}`).join("\n") : "    (no output)";
     const log = t.logPath ? `\nLog: ${t.logPath}.` : "";
-    const left = leftoversText(t.leftovers, t.id);
+    const left = leftoversText(t.leftovers, opts.adoptHint === false ? undefined : t.id);
     return `${line}\n${tail}${left ? `\n${left}` : ""}${log}`;
   });
   return [head, ...blocks].join("\n");

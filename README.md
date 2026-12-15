@@ -4,6 +4,10 @@
 
 Background tasks for the [Pi coding agent](https://github.com/earendil-works/pi) (`pi-coding-agent`). Pi's built-in `bash` tool blocks the agent until a command ends, so a dev server, a long build or a slow test run either stalls the session or has to be killed. pi-bg lets a running command move to the background while the agent keeps working, and gives the agent tools to check on it, wait for it and stop it.
 
+## This fork: Linux pilot (bromoket/pi-bg, branch `bromo`)
+
+Pi loads `src/pilot.ts`, which runs pi-bg with `PILOT_POLICY` (`src/pi/policy.ts`): the model gets `bash`, `bg_status`, `bg_output`, `bg_wait` and `bg_kill` of one task by id. There is no `bg_adopt`, `bg_write`/`stdin`, `bg_monitor`, `all` or custom signal, and no per-call handoff time: the foreground budget is the operator's (`bgTimeoutSeconds`, default 30 s). Operator limits come from `pi-bg.json`, for example `notify.delivery` `nextTurn` with `wake` false, `maxRunningTasks`, `output.maxLogBytes` and the new `output.maxTotalLogBytes` (0 = no total budget). Log files are opened without following symbolic links. `src/index.ts` keeps the upstream surface.
+
 ## Status
 
 Version 0.3.0, available from npm and git (see Install). Tested against Pi 1.10.0; POSIX only (Linux and macOS). All six features below are implemented and covered by unit tests and live (gated) tests against a real Pi session. Open items are tracked in [GitHub issues](https://github.com/jszaday/pi-bg/issues).

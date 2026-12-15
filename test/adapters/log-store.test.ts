@@ -176,6 +176,62 @@ describe("fs log store", () => {
     expect(w.degraded).toBeNull();
   });
 
+  // A log name planted as a symbolic link must not redirect output (O_NOFOLLOW), also under a configured logDir.
+  it("refuses a log file that is a symbolic link and writes nothing through it", () => {
+    const base = tmp();
+    const target = join(tmp(), "victim");
+    fs.writeFileSync(target, "keep");
+    fs.mkdirSync(join(base, "s"), { recursive: true, mode: 0o700 });
+    fs.symlinkSync(target, join(base, "s", "bg1.log"));
+    const s = createFsLogStore({ baseDir: base, sessionId: "s", maxLogBytes: 1e6 });
+    const w = s.open("bg1");
+    expect("error" in w && w.error).toMatch(/Cannot open log file/);
+    expect(fs.readFileSync(target, "utf8")).toBe("keep");
+  });
+
+  it("refuses a session directory that is a symbolic link", () => {
+    const base = tmp();
+    const elsewhere = tmp();
+    fs.symlinkSync(elsewhere, join(base, "s"));
+    const s = createFsLogStore({ baseDir: base, sessionId: "s", maxLogBytes: 1e6 });
+    const w = s.open("bg1");
+    expect("error" in w && w.error).toMatch(/symbolic link/);
+    expect(fs.readdirSync(elsewhere)).toEqual([]);
+  });
+
+  describe("total log budget (maxTotalLogBytes)", () => {
+    it("a full budget refuses a new log, so the task runs on the in-memory tail; other sessions' logs are kept", () => {
+      const base = tmp();
+      fs.mkdirSync(join(base, "old"), { mode: 0o700 });
+      fs.writeFileSync(join(base, "old", "bg1.log"), Buffer.alloc(100));
+      const s = createFsLogStore({ baseDir: base, sessionId: "s", maxLogBytes: 1e6, maxTotalLogBytes: 100 });
+      const w = s.open("bg1");
+      expect("error" in w && w.error).toMatch(/total log budget of 100 bytes is used up/);
+      expect(fs.statSync(join(base, "old", "bg1.log")).size).toBe(100);
+    });
+
+    it("a write that crosses the budget is cut there with one marker, without degrading", async () => {
+      const base = tmp();
+      const s = createFsLogStore({ baseDir: base, sessionId: "s", maxLogBytes: 1e6, maxTotalLogBytes: 50 });
+      const w = open(s);
+      w.write(Buffer.alloc(80, 0x61), "combined");
+      w.write(Buffer.from("more"), "combined");
+      await w.close();
+      const body = fs.readFileSync(w.path, "utf8");
+      expect(body.startsWith("a".repeat(50) + "\n[pi-bg: total log budget of 50 bytes reached")).toBe(true);
+      expect(body).not.toContain("more");
+      expect(w.degraded).toBeNull();
+    });
+
+    it("0 (the default) means no total budget", async () => {
+      const s = createFsLogStore({ baseDir: tmp(), sessionId: "s", maxLogBytes: 1e6, maxTotalLogBytes: 0 });
+      const w = open(s);
+      w.write(Buffer.alloc(4096, 0x62), "stdout");
+      await w.close();
+      expect(fs.statSync(w.path).size).toBe(4096);
+    });
+  });
+
   it("10 MB through the writer is stored without loss", async () => {
     const s = createFsLogStore({ baseDir: tmp(), sessionId: "s", maxLogBytes: 1e9 });
     const w = open(s);

@@ -164,7 +164,8 @@ export interface BgConfig {
   notify: { default: NotifyLevel; delivery: "steer" | "followUp" | "nextTurn"; wake: boolean; batchMs: number };
   key: string; hintAfterMs: number;
   wait: { defaultTimeoutSeconds: number; maxTimeoutSeconds: number };
-  output: { tailLines: number; maxBytes: number; ringBytes: number; maxLogBytes: number; logRetentionDays: number; logDir: string | null };
+  /** maxTotalLogBytes: budget for all logs under the log directory, 0 = none. */
+  output: { tailLines: number; maxBytes: number; ringBytes: number; maxLogBytes: number; maxTotalLogBytes: number; logRetentionDays: number; logDir: string | null };
   maxRunningTasks: number;
   kill: { termGraceMs: number };
   lifecycle: { keepOnReload: boolean };
