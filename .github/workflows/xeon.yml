@@ -1,0 +1,131 @@
+# Linux CI on the Xeon's gha-public runner (see .github/RUNNERS.md).
+# Pull requests from this repository's own branches run here too. A pull request from a fork runs on
+# ubuntu-latest instead, so nobody else's code reaches the Xeon. macOS and Windows legs stay on GitHub's
+# runners in upstream's workflows until the Xeon's macOS and Windows runners take public jobs.
+name: xeon
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit of this repository to check (empty = the dispatched branch)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xeon-${{ github.event.pull_request.number || inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  typecheck:
+    name: typecheck (xeon linux)
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","linux","x64","xeon","public"]') || 'ubuntu-latest' }}
+    timeout-minutes: 180  # includes waiting in the Xeon's one-job-at-a-time queue; steps keep tight limits
+    if: ${{ !contains(inputs.ref || '', 'pull/') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+      - run: npm ci
+        timeout-minutes: 5
+      - run: npm run typecheck
+        timeout-minutes: 10
+
+  test:
+    name: test (xeon linux)
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","linux","x64","xeon","public"]') || 'ubuntu-latest' }}
+    timeout-minutes: 180  # includes waiting in the Xeon's one-job-at-a-time queue; steps keep tight limits
+    if: ${{ !contains(inputs.ref || '', 'pull/') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+      - run: npm ci
+        timeout-minutes: 5
+      - run: npm test
+        timeout-minutes: 15
+
+  gated:
+    name: gated (xeon linux)
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","linux","x64","xeon","public"]') || 'ubuntu-latest' }}
+    timeout-minutes: 180  # includes waiting in the Xeon's one-job-at-a-time queue; steps keep tight limits
+    if: ${{ !contains(inputs.ref || '', 'pull/') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+      - run: npm ci
+        timeout-minutes: 5
+      - name: Run gated suites (faux provider)
+        env:
+          PI_BG_GATED: "1"
+        run: |
+          npx vitest run --config test/gated/vitest.config.ts test/gated/handoff test/gated/wait test/gated/notify test/gated/shutdown test/gated/adopt > gated.log 2>&1; rc=$?
+          cat gated.log
+          if grep -q 'SKIPPED' gated.log; then echo "::error::a gated suite was skipped; check that the Pi SDK is installed"; exit 1; fi
+          exit $rc
+        timeout-minutes: 10
+
+  gated-full:
+    name: gated full suite (xeon linux, tmux)
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","linux","x64","xeon","public"]') || 'ubuntu-latest' }}
+    timeout-minutes: 180  # includes waiting in the Xeon's one-job-at-a-time queue; steps keep tight limits
+    if: ${{ !contains(inputs.ref || '', 'pull/') && (github.event_name != 'pull_request') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+      - name: Keep global installs in the job's temp dir (the runner account is shared)
+        run: |
+          {
+            echo "npm_config_prefix=$RUNNER_TEMP/npm-global"
+            echo "BUN_INSTALL_GLOBAL_DIR=$RUNNER_TEMP/bun-global"
+            echo "BUN_INSTALL_BIN=$RUNNER_TEMP/bun-bin"
+          } >> "$GITHUB_ENV"
+          printf '%s\n' "$RUNNER_TEMP/npm-global/bin" "$RUNNER_TEMP/bun-bin" >> "$GITHUB_PATH"
+        timeout-minutes: 1
+      - run: npm ci
+        timeout-minutes: 5
+      - name: Install the Pi CLI the lockfile pins
+        run: |
+          tmux -V
+          v=$(node -p "require('./package-lock.json').packages['node_modules/@earendil-works/pi-coding-agent'].version")
+          echo "installing Pi $v"
+          npm install -g "@earendil-works/pi-coding-agent@$v"
+          command -v pi
+        timeout-minutes: 5
+      - name: Run full gated suite
+        env:
+          PI_BG_GATED: "1"
+        run: |
+          npm run test:gated > gated.log 2>&1; rc=$?
+          cat gated.log
+          if grep -q 'SKIPPED' gated.log; then echo "::error::a gated suite was skipped; check tmux and the Pi CLI"; exit 1; fi
+          exit $rc
+        timeout-minutes: 15
