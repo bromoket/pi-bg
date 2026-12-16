@@ -211,6 +211,39 @@ describe("fs log store", () => {
     expect(fs.readdirSync(elsewhere)).toEqual([]);
   });
 
+  describe("total log budget (maxTotalLogBytes)", () => {
+    it("a full budget refuses a new log, so the task runs on the in-memory tail; other sessions' logs are kept", () => {
+      const base = tmp();
+      fs.mkdirSync(join(base, "old"), { mode: 0o700 });
+      fs.writeFileSync(join(base, "old", "bg1.log"), Buffer.alloc(100));
+      const s = createFsLogStore({ baseDir: base, sessionId: "s", maxLogBytes: 1e6, maxTotalLogBytes: 100 });
+      const w = s.open("bg1");
+      expect("error" in w && w.error).toMatch(/total log budget of 100 bytes is used up/);
+      expect(fs.statSync(join(base, "old", "bg1.log")).size).toBe(100);
+    });
+
+    it("a write that crosses the budget is cut there with one marker, without degrading", async () => {
+      const base = tmp();
+      const s = createFsLogStore({ baseDir: base, sessionId: "s", maxLogBytes: 1e6, maxTotalLogBytes: 50 });
+      const w = open(s);
+      w.write(Buffer.alloc(80, 0x61), "combined");
+      w.write(Buffer.from("more"), "combined");
+      await w.close();
+      const body = fs.readFileSync(w.path, "utf8");
+      expect(body.startsWith("a".repeat(50) + "\n[pi-bg: total log budget of 50 bytes reached")).toBe(true);
+      expect(body).not.toContain("more");
+      expect(w.degraded).toBeNull();
+    });
+
+    it("0 (the default) means no total budget", async () => {
+      const s = createFsLogStore({ baseDir: tmp(), sessionId: "s", maxLogBytes: 1e6, maxTotalLogBytes: 0 });
+      const w = open(s);
+      w.write(Buffer.alloc(4096, 0x62), "stdout");
+      await w.close();
+      expect(fs.statSync(w.path).size).toBe(4096);
+    });
+  });
+
   it("10 MB through the writer is stored without loss", async () => {
     const s = createFsLogStore({ baseDir: tmp(), sessionId: "s", maxLogBytes: 1e9 });
     const w = open(s);

@@ -9,9 +9,6 @@ const count = (description: string) => Type.Integer({ minimum: 0, description })
 export const BashParams = Type.Object({
   command: Type.String({ minLength: 1, description: "Shell command to run." }),
   timeout: Type.Optional(seconds("Hard kill limit in seconds, measured from start. Absent means no limit.")),
-  bg_timeout: Type.Optional(
-    seconds("Seconds the call may run in the foreground before it moves to the background. 0 disables the handoff. Keep it below timeout."),
-  ),
   run_in_background: Type.Optional(Type.Boolean({ description: "Start as a background task at once. Default false." })),
   notify: Type.Optional(
     Type.Union([Type.Literal("off"), Type.Literal("error"), Type.Literal("done")], {
@@ -23,6 +20,9 @@ export const BashParams = Type.Object({
     Type.Boolean({ description: "Give the command a writable stdin that bg_write feeds (for prompts and interactive programs). Default false: stdin is closed and reads see EOF. Not available with the fallback runner." }),
   ),
 });
+
+/** bash without `stdin`, for a model that is not offered bg_write (src/pi/policy.ts). */
+export const BashParamsNoStdin = Type.Omit(BashParams, ["stdin"]);
 
 export const BgStatusParams = Type.Object({
   id: Type.Optional(Type.String({ description: "Task id such as bg3. Absent lists all tasks." })),
@@ -57,6 +57,12 @@ export const BgWaitParams = Type.Object({
     Type.Number({ minimum: 0, maximum: 3600, description: "Seconds to wait at most. Default 120, maximum 3600." }),
   ),
 });
+
+/** bg_kill of one task by id, nothing else (src/pi/policy.ts killScope one): `all` and `signal` are refused, not ignored. */
+export const BgKillOneParams = Type.Object(
+  { id: Type.String({ description: "Id of the background task to stop, such as bg3." }) },
+  { additionalProperties: false },
+);
 
 export const BgKillParams = Type.Object({
   id: Type.Optional(Type.String({ description: "Task id to kill. Give id or all, not both." })),

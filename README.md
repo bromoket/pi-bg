@@ -6,6 +6,10 @@
 
 Background tasks for the [pi coding agent](https://github.com/earendil-works/pi) (`pi-coding-agent`). Pi's built-in `bash` tool blocks the agent until a command ends, so a dev server, a long build or a slow test run either stalls the session or has to be killed. pi-bg moves a running command to the background while the agent keeps working, and gives the agent tools to check on it, wait for it and stop it.
 
+## This fork: Linux pilot (bromoket/pi-bg, branch `bromo`)
+
+Pi loads `src/pilot.ts`, which runs pi-bg with `PILOT_POLICY` (`src/pi/policy.ts`): the model gets `bash`, `bg_status`, `bg_output`, `bg_wait` and `bg_kill` of one task by id. There is no `bg_adopt`, `bg_write`/`stdin`, `bg_monitor`, `all` or custom signal, and no per-call handoff time: the foreground budget is the operator's (`bgTimeoutSeconds`, default 30 s). Operator limits come from `pi-bg.json`, for example `notify.delivery` `nextTurn` with `wake` false, `maxRunningTasks`, `output.maxLogBytes` and the new `output.maxTotalLogBytes` (0 = no total budget). Log files are opened without following symbolic links. The pilot is active only in Pi's interactive terminal: print, json and rpc runs keep the built-in bash (a background request is refused with the reason), and a pi-subagents child (`PI_SUBAGENT_CHILD=1`) registers nothing. `src/index.ts` keeps the upstream surface.
+
 Version 0.4.0. POSIX only: Linux and macOS, not Windows.
 
 ## Why use it
@@ -69,7 +73,7 @@ pi install npm:@jszaday/pi-pelegate
 
 | Feature | What you get |
 | --- | --- |
-| Move to the background | `ctrl+b`, `/bg move`, `run_in_background`, and an automatic move after `bg_timeout` (30 s by default). [Keys](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#keys), [Tools](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#tools) |
+| Move to the background | `ctrl+b`, `/bg move`, `run_in_background`, and an automatic move after the operator's handoff time (`bgTimeoutSeconds` in `pi-bg.json` or `/bg timeout`, 30 s by default; the model cannot change it). [Keys](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#keys), [Tools](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#tools) |
 | Check on a task | `bg_status` and `bg_output`: state, runtime, exit code, tail or incremental output, stdout or stderr. [Tools](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#tools) |
 | Wait, stop, feed and watch | `bg_wait` (interruptible), `bg_kill`, `bg_write`, `bg_monitor`, `bg_adopt`. [Tools](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#tools) |
 | Notifications | The agent hears when a task completes or fails, once per task. [Configuration](https://github.com/jszaday/pi-bg/blob/main/docs/usage.md#configuration) |

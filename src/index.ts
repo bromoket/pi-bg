@@ -29,10 +29,15 @@ import { registerMonitorRenderer, registerNotificationRenderer } from "./pi/rend
 import type { Services, TaskRuntime } from "./pi/runtime.js";
 import { installTaskEvents } from "./pi/task-events.js";
 import { createUi } from "./pi/ui.js";
+import { adoptHint, UPSTREAM_POLICY, type ToolPolicy } from "./pi/policy.js";
 
 const NOTIFICATION_TAIL_LINES = 10;
 
-export default function piBg(pi: ExtensionAPI): void {
+/**
+ * `policy` sets the model's management surface; Pi calls this with `pi` only (the upstream surface). `entryPath` is the file
+ * Pi loaded, which Pi names as the owner of our `bash`; another entry (src/pilot.ts) passes its own path.
+ */
+export default function piBg(pi: ExtensionAPI, policy: ToolPolicy = UPSTREAM_POLICY, entryPath: string = fileURLToPath(import.meta.url)): void {
   let config: BgConfig = DEFAULT_CONFIG; // until session_start loads the files and flags
   const getConfig = () => config;
 
@@ -82,7 +87,7 @@ export default function piBg(pi: ExtensionAPI): void {
 
   let storeCache: LogStore | undefined;
   const store = (): LogStore =>
-    (storeCache ??= createFsLogStore({ baseDir: resolveBaseDir(config.output.logDir), sessionId: sessionId(), maxLogBytes: config.output.maxLogBytes }));
+    (storeCache ??= createFsLogStore({ baseDir: resolveBaseDir(config.output.logDir), sessionId: sessionId(), maxLogBytes: config.output.maxLogBytes, maxTotalLogBytes: config.output.maxTotalLogBytes }));
   const logs: LogStore = {
     open: (id) => store().open(id),
     read: (id, stream, offset, max) => store().read(id, stream, offset, max),
@@ -102,7 +107,7 @@ export default function piBg(pi: ExtensionAPI): void {
     clock,
     config: notifyConfig,
     registry,
-    sink: createNotificationSink(pi, (e) => s.ui.notify(failure("notify_failed", { error: (e as Error).message }), "warning")),
+    sink: createNotificationSink(pi, (e) => s.ui.notify(failure("notify_failed", { error: (e as Error).message }), "warning"), { adoptHint: adoptHint(policy) }),
     summarize: (t) => {
       const tail = tailOf(t.id, NOTIFICATION_TAIL_LINES);
       return { task: registry.summarize(t, tail), tail };
@@ -164,6 +169,7 @@ export default function piBg(pi: ExtensionAPI): void {
     identify: createIdentify(),
     identifyPollMs: IDENTIFY_POLL_MS,
     signalPid,
+    policy,
   };
 
   registerFlags(pi);
@@ -193,7 +199,7 @@ export default function piBg(pi: ExtensionAPI): void {
     bash: () => bash,
     installKey: (ctx, k) => installMoveKey(ctx, { registry, shells, ...k }),
     ui,
-    ownPath: fileURLToPath(import.meta.url),
+    ownPath: entryPath,
   });
   s.inactiveReason = lifecycle.inactiveReason;
 

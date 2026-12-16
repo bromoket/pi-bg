@@ -8,6 +8,7 @@ import { seedFromBranch } from "../core/ids.js";
 import { killTasks } from "./kill.js";
 import { loadConfig } from "./config-load.js";
 import { killBoundMs, type Services } from "./runtime.js";
+import { policyOf } from "./policy.js";
 
 /** Overall shutdown bound: a little beyond the per-task kill bound, so killTasks reports its own failures first. */
 export const shutdownBoundMs = (s: Services): number => killBoundMs(s.config().kill.termGraceMs) + 1000;
@@ -159,6 +160,12 @@ export function installLifecycle(pi: ExtensionAPI, s: Services, deps: LifecycleD
     if (platform === "win32") {
       inactive = failure("unsupported_platform", { platform: "Windows" });
       warn(inactive);
+      return;
+    }
+    // Pi always names the mode; a headless run (print, json, rpc) keeps the built-in bash and gets no warning on its output.
+    const mode = (ctx as { mode?: string }).mode;
+    if (policyOf(s).interactiveOnly && mode !== undefined && mode !== "tui") {
+      inactive = failure("inactive", { reason: `the pilot runs only in the interactive terminal and this is ${mode} mode`, action: "start background work from an interactive Pi session" });
       return;
     }
     const { config, warnings } = loadConfig(pi, ctx);

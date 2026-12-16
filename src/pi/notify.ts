@@ -6,13 +6,13 @@ import type { NotificationPolicy } from "../core/notify-policy.js";
 import { MONITOR_TYPE, NOTIFICATION_TYPE, type MonitorDetails, type NotificationDetails } from "./runtime.js";
 
 /** `onError` receives a failed send (for example a stale `pi` after reload); the policy has already marked the task sent. */
-export function createNotificationSink(pi: ExtensionAPI, onError?: (e: unknown) => void): NotificationSink {
+export function createNotificationSink(pi: ExtensionAPI, onError?: (e: unknown) => void, text: { adoptHint?: boolean } = {}): NotificationSink {
   return {
     send(batch, opts) {
       const details: NotificationDetails = { taskIds: batch.items.map((i) => i.task.id), batch };
       try {
         pi.sendMessage(
-          { customType: NOTIFICATION_TYPE, content: notificationText(batch), display: true, details },
+          { customType: NOTIFICATION_TYPE, content: notificationText(batch, text), display: true, details },
           // S5: nextTurn never wakes an idle agent, so triggerTurn is not passed for it.
           { deliverAs: opts.deliverAs, triggerTurn: opts.deliverAs === "nextTurn" ? false : opts.triggerTurn },
         );
@@ -47,7 +47,9 @@ export function installNotifyHandlers(pi: ExtensionAPI, notify: NotificationPoli
     if (m.role === "custom" && m.customType === NOTIFICATION_TYPE && Array.isArray(m.details?.taskIds)) {
       notify.markAcked(m.details.taskIds);
       // The message reached the agent's context (not merely queued by sendMessage, which a followUp or nextTurn delivery holds back): the pids it lists were shown (#46).
-      for (const i of (m.details as Partial<NotificationDetails>).batch?.items ?? []) if (i.task.leftovers?.length) onLeftoversDelivered?.(i.task.id);
+      for (const i of (m.details as Partial<NotificationDetails>).batch?.items ?? []) {
+        if (i.cause !== "operator_stop" && i.task.leftovers?.length) onLeftoversDelivered?.(i.task.id);
+      }
     }
   });
   pi.on("agent_settled", (event) => {

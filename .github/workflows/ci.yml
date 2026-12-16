@@ -64,7 +64,7 @@ jobs:
         env:
           PI_BG_GATED: "1"
         run: |
-          npx vitest run --config test/gated/vitest.config.ts test/gated/handoff test/gated/wait test/gated/notify test/gated/shutdown test/gated/adopt > gated.log 2>&1; rc=$?
+          npx vitest run --config test/gated/vitest.config.ts test/gated/handoff test/gated/wait test/gated/notify test/gated/shutdown test/gated/adopt test/gated/pilot > gated.log 2>&1; rc=$?
           cat gated.log
           if grep -q 'SKIPPED' gated.log; then echo "::error::a gated suite was skipped; check that the Pi SDK is installed"; exit 1; fi
           exit $rc

@@ -135,7 +135,9 @@ export interface TailBuffer {
 }
 
 // ---- notification ----
-export interface NotificationItem { task: TaskSummary; tail: string[]; }
+export type NotificationItem =
+  | { cause?: never; task: TaskSummary; tail: string[] }
+  | { cause: "operator_stop"; task: { id: TaskId; state: "killed" }; tail: [] };
 export interface NotificationBatch { items: NotificationItem[]; redelivery: boolean; }
 export interface NotificationSink {
   send(batch: NotificationBatch, opts: { deliverAs: "steer" | "followUp" | "nextTurn"; triggerTurn: boolean }): void;
@@ -162,7 +164,8 @@ export interface BgConfig {
   notify: { default: NotifyLevel; delivery: "steer" | "followUp" | "nextTurn"; wake: boolean; batchMs: number };
   key: string; hintAfterMs: number;
   wait: { defaultTimeoutSeconds: number; maxTimeoutSeconds: number };
-  output: { tailLines: number; maxBytes: number; ringBytes: number; maxLogBytes: number; logRetentionDays: number; logDir: string | null };
+  /** maxTotalLogBytes: budget for all logs under the log directory, 0 = none. */
+  output: { tailLines: number; maxBytes: number; ringBytes: number; maxLogBytes: number; maxTotalLogBytes: number; logRetentionDays: number; logDir: string | null };
   maxRunningTasks: number;
   /** Process-table reads for leftover reporting that may time out in a row before pi-bg warns that the table cannot be read (#62). */
   leftoverScanMisses: number;

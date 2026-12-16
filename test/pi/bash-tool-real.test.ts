@@ -8,8 +8,8 @@ import { w6bCtx, w6bEnv, w6bFlush } from "./w6b-helpers.js";
 const EXIT0 = { code: 0, signal: null };
 const text = (r: { content: { type: string; text?: string }[] }) => r.content.map((c) => c.text ?? "").join("");
 
-function setup(shellCommandPrefix?: string) {
-  const env = w6bEnv();
+function setup(shellCommandPrefix?: string, over: Parameters<typeof w6bEnv>[0] = {}) {
+  const env = w6bEnv(over);
   const pi = new FakePi();
   (pi as unknown as { getSettings: () => object }).getSettings = () => ({ shellCommandPrefix });
   const ctl = registerBashTool(pi.asExtensionAPI(), env.s);
@@ -18,10 +18,10 @@ function setup(shellCommandPrefix?: string) {
 }
 
 describe("bash tool with the real mapper", () => {
-  it("a bg_timeout handoff carries the format.ts handoff text and the pi_bg details", async () => {
-    const { env, call } = setup();
+  it("an automatic (bg_timeout) handoff carries the format.ts handoff text and the pi_bg details", async () => {
+    const { env, call } = setup(undefined, { config: { bgTimeoutSeconds: 5 } });
     env.runner.script([{ at: 0, chunk: "building\n" }]);
-    const p = call({ command: "make", bg_timeout: 5 });
+    const p = call({ command: "make" });
     await w6bFlush();
     env.clock.advance(5000);
     const r = await p;

@@ -7,9 +7,9 @@ afterEach(async () => { await live?.cleanup(); live = undefined; });
 
 describe.skipIf(!!skip)("live notification (real pi-bg in a real AgentSession)", () => {
   it("a task finishing while idle delivers a pi-bg:task custom message that starts a turn; ack is observed once", async () => {
-    live = await createLive({ notify: { batchMs: 0 } });
+    live = await createLive({ bgTimeoutSeconds: 1, notify: { batchMs: 0 } });
     live.faux.setResponses([
-      live.toolTurn(live.call("bash", { command: "sleep 2; echo finished-ok", bg_timeout: 1 }, "b1")),
+      live.toolTurn(live.call("bash", { command: "sleep 2; echo finished-ok" }, "b1")),
       live.text("started"),
     ]);
     await live.session.prompt("go");
@@ -28,9 +28,9 @@ describe.skipIf(!!skip)("live notification (real pi-bg in a real AgentSession)",
   }, 40_000);
 
   it("negative control: notify.default off delivers nothing", async () => {
-    live = await createLive({ notify: { default: "off", batchMs: 0 } });
+    live = await createLive({ bgTimeoutSeconds: 1, notify: { default: "off", batchMs: 0 } });
     live.faux.setResponses([
-      live.toolTurn(live.call("bash", { command: "sleep 2; echo finished-ok", bg_timeout: 1 }, "b1")),
+      live.toolTurn(live.call("bash", { command: "sleep 2; echo finished-ok" }, "b1")),
       live.text("started"),
     ]);
     await live.session.prompt("go");
@@ -39,10 +39,10 @@ describe.skipIf(!!skip)("live notification (real pi-bg in a real AgentSession)",
   }, 40_000);
 
   it("a task finishing during a running tool is delivered once, after the tool result (steer waits for the batch)", async () => {
-    live = await createLive({ notify: { batchMs: 0 } });
+    live = await createLive({ bgTimeoutSeconds: 0, notify: { batchMs: 0 } });
     live.faux.setResponses([
       live.toolTurn(live.call("bash", { command: "sleep 1; echo mid-done", run_in_background: true }, "b1")),
-      live.toolTurn(live.call("bash", { command: "sleep 3", bg_timeout: 0 }, "slow")),
+      live.toolTurn(live.call("bash", { command: "sleep 3" }, "slow")),
       live.text("saw notification"),
     ]);
     await live.session.prompt("go");
@@ -51,6 +51,33 @@ describe.skipIf(!!skip)("live notification (real pi-bg in a real AgentSession)",
     const order = live.session.messages.map((m: any) => (m.role === "toolResult" ? `tool:${m.toolCallId}` : m.role === "custom" ? "custom" : m.role));
     expect(order.indexOf("custom")).toBeGreaterThan(order.indexOf("tool:slow"));
   }, 40_000);
+
+  it("/bg kill gives the next user prompt one operator-stop notice without waking the agent", async () => {
+    live = await createLive({ notify: { default: "off", delivery: "steer", wake: true, batchMs: 0 } });
+    live.faux.setResponses([
+      live.toolTurn(live.call("bash", { command: "exec sleep 12", run_in_background: true }, "background")),
+      live.text("started"),
+    ]);
+    await live.session.prompt("go");
+    const runner = live.session.extensionRunner;
+    const command = runner.getCommand("bg");
+    expect(command).toBeDefined();
+    const started = () => live!.events.filter((e) => e.type === "agent_start").length;
+    const before = started();
+    await command!.handler("kill bg1", runner.createCommandContext());
+    await command!.handler("kill bg1", runner.createCommandContext());
+    live.session.clearQueue();
+    await live.session.abort();
+    expect(started()).toBe(before);
+    expect(customEnds(live)).toHaveLength(0);
+    live.faux.setResponses([live.text("saw stop")]);
+    await live.session.prompt("next");
+    expect(started()).toBe(before + 1);
+    const delivered = customEnds(live);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0].message.content).toMatch(/bg1 was stopped by the operator/);
+    expect(delivered[0].message.details.batch.items).toEqual([{ task: { id: "bg1", state: "killed" }, cause: "operator_stop", tail: [] }]);
+  }, 20_000);
 
   it("Escape does not duplicate a completion already held for the next prompt (delivery nextTurn)", async () => {
     live = await createLive({ notify: { delivery: "nextTurn", wake: false, batchMs: 0 } });
@@ -74,10 +101,10 @@ describe.skipIf(!!skip)("live notification (real pi-bg in a real AgentSession)",
   }, 20_000);
 
   it("Esc (clearQueue then abort) discards the queued steer; pi-bg redelivers it once with the next prompt", async () => {
-    live = await createLive({ notify: { batchMs: 0 } });
+    live = await createLive({ bgTimeoutSeconds: 0, notify: { batchMs: 0 } });
     live.faux.setResponses([
       live.toolTurn(live.call("bash", { command: "sleep 1; echo esc-done", run_in_background: true }, "b1")),
-      live.toolTurn(live.call("bash", { command: "sleep 30", bg_timeout: 0 }, "slow")),
+      live.toolTurn(live.call("bash", { command: "sleep 30" }, "slow")),
       live.text("unused"),
     ]);
     const run = live.session.prompt("go");

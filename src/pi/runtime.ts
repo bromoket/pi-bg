@@ -22,6 +22,7 @@ import type { MonitorPolicy } from "../core/monitor-policy.js";
 import type { NotificationPolicy } from "../core/notify-policy.js";
 import type { TaskRegistry } from "../core/registry.js";
 import type { WaitCoordinator } from "../core/wait.js";
+import type { ToolPolicy } from "./policy.js";
 
 /** Live handles of one task; the registry holds data only (DESIGN section 3). */
 export interface TaskRuntime {
@@ -98,6 +99,8 @@ export interface ServicesExtras {
   signalPid?: (pid: number, signal: NodeJS.Signals) => void;
   /** When set and returning a string, pi-bg is inactive (Windows, bash owned by another extension): bg_* tools answer with that text (built by W8 from format `failure(...)`). `config().enabled === false` is handled by the tools themselves via failure("inactive"). */
   inactiveReason?: () => string | undefined;
+  /** The model's management surface (src/pi/policy.ts); absent: the upstream surface. */
+  policy?: ToolPolicy;
 }
 
 /** How long a kill waits for the exit: the runner's term -> kill escalation (`kill.termGraceMs`) plus slack of two thirds of it (2 s at the 3 s default), scaling with it. Shared by killTasks and the shutdown bound. */

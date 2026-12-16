@@ -1,6 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import type { Adopted, HandoffReason, Leftover, NotifyLevel, StreamName, Task, TaskState, TaskSummary, WaitReason, WaitResult } from "../contract.js";
-import { type KillResult, type StatusPage, type OutputResult, adoptText, handoffText, killText, monitorStartText, monitorStopText, outputText, summaryText, waitText, writeText } from "../core/format.js";
+import { type KillResult, type StatusPage, type OutputResult, type TextOptions, adoptText, handoffText, killText, monitorStartText, monitorStopText, outputText, summaryText, waitText, writeText } from "../core/format.js";
 import type { ToolName } from "../tools/schemas.js";
 
 // camelCase internal -> snake_case wire (DESIGN section 5); text comes from src/core/format.ts only.
@@ -148,14 +148,14 @@ export function toBashHandoffResult(
   return { ...r, details: { ...nativeDetails, pi_bg: piBg } };
 }
 
-export function toStatusResult(tasks: TaskSummary[], detailTail?: string[], page?: StatusPage): AgentToolResult<Record<string, unknown>> {
+export function toStatusResult(tasks: TaskSummary[], detailTail?: string[], page?: StatusPage, text: TextOptions = {}): AgentToolResult<Record<string, unknown>> {
   const wire: WireStatus = { tasks: tasks.map(wireSummary) };
   if (page) {
     wire.total = page.total;
     if (page.offset + tasks.length < page.total) wire.next_offset = page.offset + tasks.length;
     if (page.hiddenFinished > 0) wire.hidden_finished = page.hiddenFinished;
   }
-  return make(summaryText(tasks, detailTail, page), wire);
+  return make(summaryText(tasks, detailTail, page, text), wire);
 }
 
 /** `degradedNote`: optional extra text (format `failure("log_degraded")`) appended when the log is degraded. */
