@@ -156,6 +156,46 @@ describe("cost", () => {
   });
 });
 
+describe("exit scans share one read (#63)", () => {
+  it("tasks that end together share one exit read, and each gets its own leftovers with command lines", async () => {
+    let reads = 0;
+    let table: ProcEntry[] = [];
+    const { e, start } = setup(async (wantArgs) => {
+      reads++;
+      return table.map((r) => (wantArgs && !wantArgs(r) ? { ...r, args: "[comm]" } : r));
+    });
+    const tasks = [0, 1, 2].map(() => {
+      e.runner.script([{ at: 100, exit: exit0 }]);
+      return start();
+    });
+    table = tasks.map((t) => entry(t.handle.pid! + 1, 1, t.handle.pid!));
+    table.push(entry(9999, 1, 9999));
+    e.clock.advance(100);
+    await w6bFlush();
+    expect(reads).toBe(1);
+    for (const t of tasks) expect(e.s.registry.get(t.task.id)!.leftovers).toMatchObject([{ pid: t.handle.pid! + 1, command: `p${t.handle.pid! + 1}` }]);
+  });
+
+  it("exits while a read runs queue one shared read that starts after it, not one each", async () => {
+    let reads = 0;
+    let release!: (t: ProcEntry[]) => void;
+    const { e, start } = setup(() => (reads++ === 0 ? new Promise<ProcEntry[]>((r) => (release = r)) : Promise.resolve([])));
+    e.runner.script([{ at: 2100, exit: exit0 }]);
+    start();
+    e.runner.script([{ at: 2200, exit: exit0 }]);
+    start();
+    e.clock.advance(2000); // the sampler's read starts and hangs
+    await w6bFlush();
+    e.clock.advance(100); // first exit queues a read
+    await w6bFlush();
+    e.clock.advance(100); // second exit joins it
+    await w6bFlush();
+    release([]);
+    await w6bFlush();
+    expect(reads).toBe(2);
+  });
+});
+
 describe("a hung scan cannot wedge the sampler or the exit scan", () => {
   it("a read that outlives its bound is never overlapped: later ticks are skipped until it ends, then sampling resumes (#62)", async () => {
     let reads = 0;

@@ -21,7 +21,7 @@ export const SCAN_TIMEOUT_MS = 2500;
  * sampler's ticks) a read is not queued at all while one runs. A timed-out or skipped read is a miss, not a failure: the warning is raised only after
  * `leftoverScanMisses` misses in a row, and any table resets the count. A read that throws or returns no table warns at once (no `ps`, no /proc).
  */
-export async function scanWithin(s: Services, wantArgs?: (e: ProcEntry) => boolean, opts: { skipIfBusy?: boolean } = {}): Promise<ProcEntry[] | null> {
+export async function scanWithin(s: Services, wantArgs?: (e: ProcEntry) => boolean, opts: { skipIfBusy?: boolean; onStart?: () => void } = {}): Promise<ProcEntry[] | null> {
   const procs = s.procs;
   if (!procs) return null;
   const st = scanStateFor(s);
@@ -35,7 +35,10 @@ export async function scanWithin(s: Services, wantArgs?: (e: ProcEntry) => boole
   const prev = st.tail;
   let release!: () => void;
   st.tail = new Promise<void>((r) => (release = r));
-  const read = prev.then(() => procs(wantArgs));
+  const read = prev.then(() => {
+    opts.onStart?.();
+    return procs(wantArgs);
+  });
   void read.then(release, release).finally(() => st.running--);
   let timer: TimerHandle | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
@@ -58,7 +61,31 @@ export async function scanWithin(s: Services, wantArgs?: (e: ProcEntry) => boole
   }
 }
 
+/**
+ * The exit scan of a task (#63): one read shared by every exit that asks before it starts, with the command lines that any of them needs. A read that
+ * already started is not joined, since it could miss processes created just before a later exit; a joiner's 2.5 s bound counts from the batch's start.
+ */
+export function exitScan(s: Services, wantArgs: (e: ProcEntry) => boolean): Promise<ProcEntry[] | null> {
+  const st = scanStateFor(s);
+  let batch = st.exitBatch;
+  if (!batch) {
+    const wants: ((e: ProcEntry) => boolean)[] = [];
+    const b: ExitBatch = { wants, table: Promise.resolve(null) };
+    b.table = scanWithin(s, (e) => wants.some((w) => w(e)), { onStart: () => { if (st.exitBatch === b) st.exitBatch = undefined; } });
+    st.exitBatch = batch = b;
+  }
+  batch.wants.push(wantArgs);
+  return batch.table;
+}
+
+interface ExitBatch {
+  wants: ((e: ProcEntry) => boolean)[];
+  table: Promise<ProcEntry[] | null>;
+}
+
 interface ScanState {
+  /** Exit scans not yet started: a later exit joins it instead of queueing its own read. */
+  exitBatch?: ExitBatch;
   /** Reads started and not yet ended, including one that outlived its bound. */
   running: number;
   /** Ends when the last queued read ends: the next read starts after it. */

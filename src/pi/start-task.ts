@@ -9,7 +9,7 @@ import { createTailBuffer } from "../core/tail.js";
 import { isTerminal } from "../core/task.js";
 import { planTimers } from "../core/timeout-policy.js";
 import { openLeftoverWindow } from "./adopt.js";
-import { samplerFor, scanWithin } from "./leftover-sampler.js";
+import { exitScan, samplerFor } from "./leftover-sampler.js";
 import { evictFinished, type Services, type TaskRuntime } from "./runtime.js";
 
 /** Callbacks of the caller that holds the task (the foreground exec). All optional. */
@@ -146,7 +146,7 @@ export function startTask(s: Services, spec: TaskSpec, opts: StartOptions = {}):
         if (!alive(-rootPid) && seen.size === 0) return; // group empty and no live descendant: nothing can have been left
       }
       // Command lines are read only for the rows that can become leftovers (same group or session, or tracked), the superset `classify` picks from.
-      const table = await scanWithin(s, (e) => e.pgid === rootPid || e.sid === rootPid || seen.get(e.pid) === e.start);
+      const table = await exitScan(s, (e) => e.pgid === rootPid || e.sid === rootPid || seen.get(e.pid) === e.start);
       if (!table) return;
       const cur = s.registry.get(id);
       const stopped = cur !== undefined && (cur.killCause !== undefined || cur.hardTimeoutFired === true);
