@@ -1,7 +1,6 @@
-# Linux CI on the Xeon's gha-public runner (see .github/RUNNERS.md).
-# Pull requests from this repository's own branches run here too. A pull request from a fork runs on
-# ubuntu-latest instead, so nobody else's code reaches the Xeon. macOS and Windows legs stay on GitHub's
-# runners in upstream's workflows until the Xeon's macOS and Windows runners take public jobs.
+# CI on the Xeon (see .github/RUNNERS.md): Linux jobs on the gha-public runner, Windows and macOS jobs in a
+# fresh VM per job. Pull requests from this repository's own branches run here too. A pull request from a fork
+# runs on GitHub's runners instead (the runs-on expressions), so nobody else's code reaches the Xeon.
 name: xeon
 
 on:
@@ -45,6 +44,25 @@ jobs:
   test:
     name: test (xeon linux)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","linux","x64","xeon","public"]') || 'ubuntu-latest' }}
+    timeout-minutes: 180  # includes waiting in the Xeon's one-job-at-a-time queue; steps keep tight limits
+    if: ${{ !contains(inputs.ref || '', 'pull/') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+          cache: npm
+      - run: npm ci
+        timeout-minutes: 5
+      - run: npm test
+        timeout-minutes: 15
+
+  test-macos:
+    name: test (xeon macos)
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macos","x64","xeon","public"]') || 'macos-latest' }}
     timeout-minutes: 180  # includes waiting in the Xeon's one-job-at-a-time queue; steps keep tight limits
     if: ${{ !contains(inputs.ref || '', 'pull/') }}
     steps:
