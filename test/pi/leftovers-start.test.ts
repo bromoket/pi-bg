@@ -157,19 +157,50 @@ describe("cost", () => {
 });
 
 describe("a hung scan cannot wedge the sampler or the exit scan", () => {
-  it("a read that never returns times out, warns once, and the next sample still runs", async () => {
+  it("a read that outlives its bound is never overlapped: later ticks are skipped until it ends, then sampling resumes (#62)", async () => {
     let reads = 0;
-    const { e, start } = setup(() => (reads++ === 0 ? new Promise(() => {}) : Promise.resolve([])));
+    let release!: (t: ProcEntry[]) => void;
+    const { e, start } = setup(() => (reads++ === 0 ? new Promise<ProcEntry[]>((r) => (release = r)) : Promise.resolve([])));
     e.runner.script([{ at: 60_000, exit: exit0 }]);
     start();
-    e.clock.advance(2000); // first read hangs
+    e.clock.advance(2000); // first read starts and hangs
     await w6bFlush();
-    e.clock.advance(2500); // timeout fires, sampler reschedules
+    for (let i = 0; i < 5; i++) {
+      e.clock.advance(2500); // its bound passes, or a skipped tick's interval
+      await w6bFlush();
+    }
+    expect(reads).toBe(1); // no second read while the first runs
+    release([]);
     await w6bFlush();
     e.clock.advance(2000);
     await w6bFlush();
     expect(reads).toBe(2);
-    expect(e.notices.filter((n) => n.msg.includes("process table"))).toHaveLength(1);
+  });
+
+  it("timed-out or skipped reads warn only after leftoverScanMisses in a row; a table resets the count (#62)", async () => {
+    let hang = true;
+    const pending: ((t: ProcEntry[]) => void)[] = [];
+    const { e, s, start } = setup(() => (hang ? new Promise<ProcEntry[]>((r) => pending.push(r)) : Promise.resolve([])));
+    s.config = () => ({ ...e.s.config(), leftoverScanMisses: 3 });
+    e.runner.script([{ at: 600_000, exit: exit0 }]);
+    start();
+    const tick = async (ms: number) => { e.clock.advance(ms); await w6bFlush(); };
+    await tick(2000); await tick(2500); // miss 1 (timed out)
+    await tick(2000); // miss 2 (skipped: the read still runs)
+    expect(e.notices.filter((n) => n.msg.includes("process table"))).toHaveLength(0);
+    hang = false;
+    pending.shift()!([]); // the slow read ends
+    await w6bFlush();
+    await tick(2000); // a table: the count resets
+    hang = true;
+    await tick(2000); await tick(2500); // miss 1
+    await tick(2000); // miss 2
+    expect(e.notices.filter((n) => n.msg.includes("process table"))).toHaveLength(0);
+    await tick(2000); // miss 3
+    const warned = e.notices.filter((n) => n.msg.includes("process table"));
+    expect(warned).toHaveLength(1);
+    expect(warned[0].msg).toContain("3 reads in a row took longer than 2.5 s");
+    expect(warned[0].msg).toContain("keeps reading");
   });
 
   it("an exit scan that hangs times out and reports nothing", async () => {
@@ -196,7 +227,8 @@ describe("review fixes", () => {
       [(() => new Promise(() => {})) as Procs, "longer than 2.5 s", 2500],
       [(async () => null) as Procs, "returned no table", 0],
     ] as const) {
-      const { e, start } = setup(procs);
+      const { e, s, start } = setup(procs);
+      s.config = () => ({ ...e.s.config(), leftoverScanMisses: 1 });
       e.runner.script([{ at: 100, exit: exit0 }]);
       start();
       e.clock.advance(2000);

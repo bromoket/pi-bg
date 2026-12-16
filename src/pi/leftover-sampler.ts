@@ -14,28 +14,74 @@ export const LEFTOVER_SAMPLE_MS = 2000;
 export const SCAN_TIMEOUT_MS = 2500;
 
 /**
- * One bounded table read: the table, or null when the read failed, threw or timed out (the one-time warning is raised then).
- * Used by the sampler and the exit scan; null when no scanner is configured. `wantArgs` picks the rows whose command line is read (see `ProcScan`).
+ * One bounded table read: the table, or null when the read failed, threw or timed out. Used by the sampler and the exit scan; null when no scanner is
+ * configured. `wantArgs` picks the rows whose command line is read (see `ProcScan`).
+ *
+ * Reads never overlap (#62): a read that outlives its bound keeps running, and the next one starts only after it ends. With `skipIfBusy` (the
+ * sampler's ticks) a read is not queued at all while one runs. A timed-out or skipped read is a miss, not a failure: the warning is raised only after
+ * `leftoverScanMisses` misses in a row, and any table resets the count. A read that throws or returns no table warns at once (no `ps`, no /proc).
  */
-export async function scanWithin(s: Services, wantArgs?: (e: ProcEntry) => boolean): Promise<ProcEntry[] | null> {
+export async function scanWithin(s: Services, wantArgs?: (e: ProcEntry) => boolean, opts: { skipIfBusy?: boolean } = {}): Promise<ProcEntry[] | null> {
   const procs = s.procs;
   if (!procs) return null;
+  const st = scanStateFor(s);
+  const miss = (): null => {
+    st.misses++;
+    if (st.misses >= s.config().leftoverScanMisses) warnOnce(s, st, `${st.misses} reads in a row took longer than ${SCAN_TIMEOUT_MS / 1000} s`);
+    return null;
+  };
+  if (opts.skipIfBusy && st.running > 0) return miss();
+  st.running++;
+  const prev = st.tail;
+  let release!: () => void;
+  st.tail = new Promise<void>((r) => (release = r));
+  const read = prev.then(() => procs(wantArgs));
+  void read.then(release, release).finally(() => st.running--);
   let timer: TimerHandle | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = s.clock.setTimeout(() => resolve(null), SCAN_TIMEOUT_MS);
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = s.clock.setTimeout(() => resolve("timeout"), SCAN_TIMEOUT_MS);
   });
-  let table: ProcEntry[] | null = null;
-  let cause = "the scan returned no table";
   try {
-    table = await Promise.race([procs(wantArgs), timeout.then((): null => ((cause = `the read took longer than ${SCAN_TIMEOUT_MS / 1000} s`), null))]);
+    const table = await Promise.race([read, timeout]);
+    if (table === "timeout") return miss();
+    if (!table) {
+      warnOnce(s, st, "the scan returned no table");
+      return null;
+    }
+    st.misses = 0;
+    return table;
   } catch (e) {
-    cause = e instanceof Error ? e.message : String(e);
-    table = null;
+    warnOnce(s, st, e instanceof Error ? e.message : String(e));
+    return null;
   } finally {
     if (timer !== undefined) s.clock.clearTimeout(timer);
   }
-  if (!table) samplerFor(s)?.unavailable(cause);
-  return table;
+}
+
+interface ScanState {
+  /** Reads started and not yet ended, including one that outlived its bound. */
+  running: number;
+  /** Ends when the last queued read ends: the next read starts after it. */
+  tail: Promise<void>;
+  /** Timed-out or skipped reads since the last table. */
+  misses: number;
+  warned: boolean;
+}
+
+// Keyed by the registry like the sampler, so a keepOnReload reload shares the queue and the one-time warning.
+const scanStates = new WeakMap<TaskRegistry, ScanState>();
+
+function scanStateFor(s: Services): ScanState {
+  let st = scanStates.get(s.registry);
+  if (!st) scanStates.set(s.registry, (st = { running: 0, tail: Promise.resolve(), misses: 0, warned: false }));
+  return st;
+}
+
+/** One-time operator notice per session that the process table cannot be read, naming `cause`. */
+function warnOnce(s: Services, st: ScanState, cause: string): void {
+  if (st.warned) return;
+  st.warned = true;
+  s.ui.notify(failure("process_scan_failed", { cause }), "warning");
 }
 
 const noArgs = (): boolean => false;
@@ -45,8 +91,6 @@ export interface LeftoverSampler {
   add(rootPid: number): Tracked;
   /** Stops tracking and returns what was seen. */
   remove(rootPid: number): Tracked;
-  /** One-time operator notice that the process table cannot be read, naming `cause`. */
-  unavailable(cause: string): void;
 }
 
 // Keyed by the registry, not by Services: a keepOnReload reload builds a new Services around the same registry (DESIGN 17), and tasks of both instances must share one sampler.
@@ -60,20 +104,13 @@ export function samplerFor(s: Services): LeftoverSampler | null {
   const roots = new Map<number, Tracked>();
   let timer: TimerHandle | undefined;
   let busy = false;
-  let warned = false;
-
-  const unavailable = (cause: string): void => {
-    if (warned) return;
-    warned = true;
-    s.ui.notify(failure("process_scan_failed", { cause }), "warning");
-  };
   const schedule = (): void => {
     if (timer !== undefined || busy || roots.size === 0) return;
     timer = s.clock.setTimeout(async () => {
       timer = undefined;
       busy = true;
       try {
-        const table = await scanWithin(s, noArgs); // tracking needs pids, parents and start times only
+        const table = await scanWithin(s, noArgs, { skipIfBusy: true }); // tracking needs pids, parents and start times only; a tick while a read runs is skipped
         if (table) for (const [pid, tracked] of roots) { track(tracked, table, pid); prune(tracked, table); }
       } finally {
         busy = false;
@@ -98,7 +135,6 @@ export function samplerFor(s: Services): LeftoverSampler | null {
       }
       return t;
     },
-    unavailable,
   };
   samplers.set(s.registry, sampler);
   return sampler;

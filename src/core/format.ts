@@ -427,7 +427,7 @@ export function notificationText(b: NotificationBatch): string {
 export function failure(code: FailureCode, ctx: Record<string, string | number>): string {
   switch (code) {
     case "process_scan_failed":
-      return `Could not read the process table (${v(ctx, "cause")}), so processes that outlive a task are not reported (tasks run and are cleaned up as before). Action: for a missing or failing ps, install it and put it on PATH (on Linux /proc must be readable); for a timeout, check whether the machine is overloaded; then restart Pi.`;
+      return `Could not read the process table (${v(ctx, "cause")}), so processes that outlive a task are not reported (tasks run and are cleaned up as before). Action: for a missing or failing ps, install it and put it on PATH (on Linux /proc must be readable); for a timeout, look for processes that map and unmap memory heavily or an overloaded machine. pi-bg keeps reading, so leftovers are reported again once a read succeeds.`;
     case "unknown_id":
       return `No task ${v(ctx, "id")} in this session. Known: ${v(ctx, "known")}. Action: use bg_status with no id to list the tasks, then retry with a listed id.`;
     case "stale_id":

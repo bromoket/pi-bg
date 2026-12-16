@@ -108,6 +108,8 @@ Config files are JSON with the same keys as in the defaults table in [DESIGN.md]
 - Global: `pi-bg.json` in Pi's agent directory (`getAgentDir()`, normally `~/.pi/agent`).
 - Project: `.pi/pi-bg.json` in the working directory. It is read only when the project is trusted. An untrusted project's file is ignored.
 
+`leftoverScanMisses` (a whole number of at least 1, default 3) is how many process-table reads in a row may take longer than 2.5 seconds before pi-bg warns that it cannot read the table. Reads never overlap, and pi-bg keeps reading after the warning.
+
 `leftovers` (`report` or `stop`, default `report`) decides what happens to a leftover process that nobody adopted when its adoption window closes. `report` does nothing, as before. `stop` sends SIGTERM, waits `kill.termGraceMs`, then sends SIGKILL, re-checking pid and start time before each signal. It acts only on leftovers whose report reached the agent, so a process the agent was never shown is not stopped. Example: `{ "leftovers": "stop" }` in `pi-bg.json`.
 
 An invalid key is not fatal. pi-bg reports the key, the problem and the default it used.
