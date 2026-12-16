@@ -15,9 +15,9 @@ export const SCAN_TIMEOUT_MS = 2500;
 
 /**
  * One bounded table read: the table, or null when the read failed, threw or timed out (the one-time warning is raised then).
- * Used by the sampler and the exit scan; null when no scanner is configured.
+ * Used by the sampler and the exit scan; null when no scanner is configured. `wantArgs` picks the rows whose command line is read (see `ProcScan`).
  */
-export async function scanWithin(s: Services): Promise<ProcEntry[] | null> {
+export async function scanWithin(s: Services, wantArgs?: (e: ProcEntry) => boolean): Promise<ProcEntry[] | null> {
   const procs = s.procs;
   if (!procs) return null;
   let timer: TimerHandle | undefined;
@@ -27,7 +27,7 @@ export async function scanWithin(s: Services): Promise<ProcEntry[] | null> {
   let table: ProcEntry[] | null = null;
   let cause = "the scan returned no table";
   try {
-    table = await Promise.race([procs(), timeout.then((): null => ((cause = `the read took longer than ${SCAN_TIMEOUT_MS / 1000} s`), null))]);
+    table = await Promise.race([procs(wantArgs), timeout.then((): null => ((cause = `the read took longer than ${SCAN_TIMEOUT_MS / 1000} s`), null))]);
   } catch (e) {
     cause = e instanceof Error ? e.message : String(e);
     table = null;
@@ -37,6 +37,8 @@ export async function scanWithin(s: Services): Promise<ProcEntry[] | null> {
   if (!table) samplerFor(s)?.unavailable(cause);
   return table;
 }
+
+const noArgs = (): boolean => false;
 
 export interface LeftoverSampler {
   /** Starts tracking descendants of the shell `rootPid`; returns its (live, mutated) tracked map. */
@@ -71,7 +73,7 @@ export function samplerFor(s: Services): LeftoverSampler | null {
       timer = undefined;
       busy = true;
       try {
-        const table = await scanWithin(s);
+        const table = await scanWithin(s, noArgs); // tracking needs pids, parents and start times only
         if (table) for (const [pid, tracked] of roots) { track(tracked, table, pid); prune(tracked, table); }
       } finally {
         busy = false;

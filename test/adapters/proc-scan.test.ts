@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createIdentify, mapLimit } from "../../src/adapters/proc-scan.js";
+import { createIdentify, mapLimit, scanProc, type ProcFs } from "../../src/adapters/proc-scan.js";
 
 describe("mapLimit", () => {
   it("never runs more than the limit at once and keeps input order", async () => {
@@ -38,5 +38,44 @@ describe.skipIf(process.platform !== "linux")("createIdentify on Linux", () => {
     expect(gone(4242, "987654")).toBe("gone");
     const busy = createIdentify(() => { throw Object.assign(new Error("try again"), { code: "EAGAIN" }); })!;
     expect(busy(4242, "987654")).toBe("unknown");
+  });
+});
+
+describe("scanProc", () => {
+  const stat = (pid: number, pgid: number) => `${pid} (sh) S 1 ${pgid} ${pgid} 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 ${1000 + pid} 0 0`;
+  const fakeFs = (pids: number[], read: string[]): ProcFs => ({
+    readdir: async () => [...pids.map(String), "self", "meminfo"],
+    readFile: async (path) => {
+      read.push(path);
+      const pid = Number(path.split("/")[2]);
+      if (path.endsWith("/cmdline")) return `cmd${pid}\0--flag\0`;
+      return stat(pid, pid === 30 ? 20 : pid);
+    },
+  });
+  it("reads cmdline only for the rows wantArgs picks; the others carry [comm] (#61)", async () => {
+    const read: string[] = [];
+    const rows = await scanProc((e) => e.pgid === 20, fakeFs([10, 20, 30], read));
+    expect(read.filter((p) => p.endsWith("/cmdline")).sort()).toEqual(["/proc/20/cmdline", "/proc/30/cmdline"]);
+    expect(rows.map((r) => [r.pid, r.args, r.start])).toEqual([[10, "[sh]", "1010"], [20, "cmd20 --flag", "1020"], [30, "cmd30 --flag", "1030"]]);
+  });
+  it("reads no cmdline when no row is wanted, and every cmdline when wantArgs is absent", async () => {
+    const none: string[] = [];
+    await scanProc(() => false, fakeFs([10, 20], none));
+    expect(none.filter((p) => p.endsWith("/cmdline"))).toEqual([]);
+    const all: string[] = [];
+    await scanProc(undefined, fakeFs([10, 20], all));
+    expect(all.filter((p) => p.endsWith("/cmdline")).sort()).toEqual(["/proc/10/cmdline", "/proc/20/cmdline"]);
+  });
+  it("keeps [comm] when cmdline is empty or unreadable, and drops a process that exited before its stat was read", async () => {
+    const fs: ProcFs = {
+      readdir: async () => ["10", "20", "30"],
+      readFile: async (path) => {
+        if (path === "/proc/30/stat") throw Object.assign(new Error("gone"), { code: "ENOENT" });
+        if (path === "/proc/10/cmdline") return "";
+        if (path === "/proc/20/cmdline") throw Object.assign(new Error("gone"), { code: "ESRCH" });
+        return stat(Number(path.split("/")[2]), 1);
+      },
+    };
+    expect((await scanProc(undefined, fs)).map((r) => [r.pid, r.args])).toEqual([[10, "[sh]"], [20, "[sh]"]]);
   });
 });

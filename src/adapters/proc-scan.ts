@@ -4,8 +4,20 @@ import { readdir, readFile } from "node:fs/promises";
 import { compareIdentity, type Identity } from "../core/adopt.js";
 import { parseProcStat, parsePs, type ProcEntry } from "../core/leftovers.js";
 
-/** Reads the process table. A failure to read it (no `ps`, unreadable /proc) rejects with the cause, null means no table; either way leftovers are not reported and one warning names the cause. */
-export type ProcScan = () => Promise<ProcEntry[] | null>;
+/**
+ * Reads the process table. A failure to read it (no `ps`, unreadable /proc) rejects with the cause, null means no table; either way leftovers are not reported and one warning names the cause.
+ * `wantArgs` picks the rows whose command line is needed (absent: every row). On Linux the other rows carry `[comm]` as `args` and their `cmdline` is not read:
+ * the kernel serves it only after taking the target's memory-map lock, so a process that maps and unmaps memory heavily stalls the read (#61).
+ */
+export type ProcScan = (wantArgs?: (e: ProcEntry) => boolean) => Promise<ProcEntry[] | null>;
+
+/** The two /proc reads the Linux scan makes (tests pass a fake). */
+export interface ProcFs {
+  readdir(path: string): Promise<string[]>;
+  readFile(path: string): Promise<string>;
+}
+
+const nodeProcFs: ProcFs = { readdir: (p) => readdir(p), readFile: (p) => readFile(p, "utf8") };
 
 /** At most `limit` calls of `fn` run at once, so a scan of thousands of processes cannot exhaust the file-handle limit. Results keep input order. */
 export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -20,19 +32,22 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) =>
 
 const PROC_READ_CONCURRENCY = 32;
 
-/** Linux: read /proc directly (no fork; start time is the kernel starttime in ticks). Null when /proc is unreadable. */
-async function scanProc(): Promise<ProcEntry[]> {
-  const names = (await readdir("/proc")).filter((n) => /^\d+$/.test(n));
+/** Linux: read /proc directly (no fork; start time is the kernel starttime in ticks): `stat` for every process, `cmdline` only for the rows `wantArgs` picks. */
+export async function scanProc(wantArgs?: (e: ProcEntry) => boolean, fs: ProcFs = nodeProcFs): Promise<ProcEntry[]> {
+  const names = (await fs.readdir("/proc")).filter((n) => /^\d+$/.test(n));
   const rows = await mapLimit(names, PROC_READ_CONCURRENCY, async (n) => {
     try {
-      const [stat, cmd] = await Promise.all([readFile(`/proc/${n}/stat`, "utf8"), readFile(`/proc/${n}/cmdline`, "utf8").catch(() => "")]);
-      return parseProcStat(stat, cmd);
+      return parseProcStat(await fs.readFile(`/proc/${n}/stat`), "");
     } catch {
       return null; // exited while we read it
     }
   });
   const out = rows.filter((r): r is ProcEntry => r !== null);
   if (out.length === 0) throw new Error("/proc listed no readable process");
+  await mapLimit(wantArgs ? out.filter(wantArgs) : out, PROC_READ_CONCURRENCY, async (e) => {
+    const args = (await fs.readFile(`/proc/${e.pid}/cmdline`).catch(() => "")).replace(/\0/g, " ").trim();
+    if (args) e.args = args; // empty for kernel threads and for a process that exited meanwhile: keep `[comm]`
+  });
   return out;
 }
 
@@ -59,9 +74,9 @@ function scanPs(withSid: boolean): Promise<ProcEntry[]> {
 export function createProcScan(): ProcScan | null {
   if (process.platform === "win32") return null;
   if (process.platform === "linux") {
-    return async () => {
+    return async (wantArgs) => {
       try {
-        return await scanProc();
+        return await scanProc(wantArgs);
       } catch (procError) {
         try {
           return await scanPs(true);

@@ -11,7 +11,7 @@ const spec: TaskSpec = { command: "c", cwd: "/", hardTimeoutMs: null, bgTimeoutM
 const entry = (pid: number, ppid: number, pgid: number, start = `s${pid}`): ProcEntry => ({ pid, ppid, pgid, sid: pgid, stat: "S", start, args: `p${pid}` });
 const exit0 = { code: 0, signal: null };
 
-type Procs = () => Promise<ProcEntry[] | null>;
+type Procs = (wantArgs?: (e: ProcEntry) => boolean) => Promise<ProcEntry[] | null>;
 function setup(procs: Procs, extra: Record<string, unknown> = {}) {
   const e = w6bEnv();
   const s = { ...e.s, procs, ...extra };
@@ -99,6 +99,27 @@ describe("exits caused by a stop", () => {
 });
 
 describe("cost", () => {
+  it("the sampler reads no command line; the exit scan reads only those of rows that can become leftovers (#61)", async () => {
+    const asked: { sample: boolean; wanted: number[] }[] = [];
+    let table: ProcEntry[] = [];
+    const { e, start } = setup(async (wantArgs) => {
+      asked.push({ sample: asked.length === 0, wanted: wantArgs ? table.filter(wantArgs).map((r) => r.pid) : table.map((r) => r.pid) });
+      return table;
+    });
+    e.runner.script([{ at: 3000, exit: exit0 }]);
+    const r = start();
+    const root = r.handle.pid!;
+    const other = { ...entry(root + 9, 1, 777), sid: 777 };
+    table = [entry(root, 1, root), entry(root + 5, root, root + 5), other]; // root + 5 left the group (setsid): tracked by the sample
+    e.clock.advance(2000);
+    await w6bFlush();
+    table = [entry(root + 1, 1, root), { ...entry(root + 5, 1, root + 5), sid: root + 5 }, other];
+    e.clock.advance(1000);
+    await w6bFlush();
+    expect(asked[0]).toEqual({ sample: true, wanted: [] });
+    expect(asked[1].wanted).toEqual([root + 1, root + 5]);
+  });
+
   it("one table read per interval however many tasks run, and none after the last exits", async () => {
     let reads = 0;
     const { e, start } = setup(async () => (reads++, []));

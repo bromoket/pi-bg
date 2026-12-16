@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: on Linux the leftover sampler no longer reads every process's `/proc/<pid>/cmdline`, and the exit scan reads it only for processes that can be reported. A few processes mapping and unmapping memory heavily made those reads wait, so scans overran their 2.5 s bound and pi-bg warned that the process table could not be read (#61).
+
 - Fixed: on Linux the identity check of an adopted task or a leftover reads only `/proc/<pid>/stat`, as documented. It also read `cmdline`, which waits on the target's memory-map lock, so polling a process that maps and unmaps memory heavily froze the session for up to seconds at a time (#60).
 
 ## [0.3.0] - 2026-12-12

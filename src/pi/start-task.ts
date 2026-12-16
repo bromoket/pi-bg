@@ -145,7 +145,8 @@ export function startTask(s: Services, spec: TaskSpec, opts: StartOptions = {}):
         for (const pid of [...seen.keys()]) if (!alive(pid)) seen.delete(pid);
         if (!alive(-rootPid) && seen.size === 0) return; // group empty and no live descendant: nothing can have been left
       }
-      const table = await scanWithin(s);
+      // Command lines are read only for the rows that can become leftovers (same group or session, or tracked), the superset `classify` picks from.
+      const table = await scanWithin(s, (e) => e.pgid === rootPid || e.sid === rootPid || seen.get(e.pid) === e.start);
       if (!table) return;
       const cur = s.registry.get(id);
       const stopped = cur !== undefined && (cur.killCause !== undefined || cur.hardTimeoutFired === true);

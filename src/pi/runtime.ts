@@ -87,7 +87,7 @@ export type Reaper = { watch(pid: number, pgid: number): void; unwatch(pgid: num
 export interface ServicesExtras {
   reaper?: Reaper | null;
   /** Process-table scan for leftover reporting (issue #40); absent or null: leftovers are not reported. */
-  procs?: (() => Promise<ProcEntry[] | null>) | null;
+  procs?: ((wantArgs?: (e: ProcEntry) => boolean) => Promise<ProcEntry[] | null>) | null;
   /** Cheap liveness check (`kill(pid, 0)`; negative pid = group) that lets the exit scan skip the process table when nothing can have been left. Absent: always scan. */
   pidAlive?: (pid: number) => boolean;
   /** Re-reads one process and says whether `pid` still has start time `start` (issue #46). Absent: leftovers cannot be adopted or stopped. */
