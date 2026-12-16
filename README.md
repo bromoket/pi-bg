@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/jszaday/pi-bg/main/docs/assets/banner.png" alt="pi-bg: background tasks running behind the session" width="100%"></p>
+<p align="center"><img src="docs/assets/banner.png" alt="pi-bg: background tasks running behind the session" width="100%"></p>
 
 # pi-bg
 
