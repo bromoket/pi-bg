@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Changed: the README is now a short overview with the same outline as pelegate's (why, quick start, using the two together, features, metrics, status). The tools, commands, shells panel, keys, configuration, limits, security and prior-art reference moved to docs/usage.md, and the development notes to CONTRIBUTING.md. The old text on pelegate was corrected: pelegate reads running tasks through `pi-bg:query` and emits `pi-bg:wake`; it does not use `pi-bg:task`.
+
 - Added: the environment variable `PI_BG_LEFTOVERS` (`report` or `stop`) sets the `leftovers` setting above both config files, so a host that launches Pi, such as pi-pelegate starting a child agent, can choose the policy for that process. Unset or empty changes nothing; an invalid value warns once and the config value is kept (DESIGN section 18.1, #54).
 
 - Changed: tasks that end at the same time, or while a process-table read is running, share one leftover scan instead of one full read each (#63).

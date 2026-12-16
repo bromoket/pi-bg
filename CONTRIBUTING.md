@@ -1,6 +1,6 @@
 # Contributing
 
-pi-bg is maintained by one person, so review is best-effort. The design of record is [DESIGN.md](DESIGN.md); setup and usage are in the [README](README.md).
+pi-bg is maintained by one person, so review is best-effort. The design of record is [DESIGN.md](DESIGN.md); the overview is in the [README](README.md) and the reference in [docs/usage.md](docs/usage.md).
 
 ## Before you open a pull request
 
@@ -17,7 +17,7 @@ npm ci
 npm run check
 ```
 
-`npm run check` runs the typecheck and the unit tests. Tests that need a real Pi are skipped by default (`npm run test:gated` runs them). A skipped test is not a pass: say in the pull request what skipped and why.
+`npm run check` runs the typecheck and the unit tests. Tests use Vitest and live under `test/`: `core/` for pure logic, `adapters/` for process and log adapters, `tools/` for schemas, `fakes/` for the shared test kit, and `arch.test.ts` for module-boundary checks. Tests that need a real Pi are skipped by default (`npm run test:gated` runs them). A skipped test is not a pass: say in the pull request what skipped and why.
 
 The gated suite runs the extension against a real Pi session (in-process faux provider, plus the real `pi` CLI in tmux for `test/gated/key`). CI runs the faux-provider part on every push and pull request in the non-required `gated` job, and the full suite weekly in `gated.yml`. Run it locally with `npm run test:gated` (needs `pgrep`, and tmux plus a `pi` on `PATH` or `PI_BIN` for the key test).
 

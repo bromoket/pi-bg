@@ -26,7 +26,7 @@ In scope:
 
 Out of scope:
 
-- A task that starts its own session (`setsid`) and so survives `bg_kill` and shutdown; this is a documented limit (see Limits in the [README](README.md)); pi-bg reports such a process when the task ends but does not stop it.
+- A task that starts its own session (`setsid`) and so survives `bg_kill` and shutdown; this is a documented limit (see Limits in [docs/usage.md](docs/usage.md#limits)); pi-bg reports such a process when the task ends but does not stop it.
 - Vulnerabilities in Pi itself; report those to the Pi maintainers.
 - Secrets that a task prints into its own output: the log stores what the command wrote.
 
