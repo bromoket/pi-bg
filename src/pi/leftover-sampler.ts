@@ -19,7 +19,7 @@ export const SCAN_TIMEOUT_MS = 2500;
  *
  * Reads never overlap (#62): a read that outlives its bound keeps running, and the next one starts only after it ends or, if it never settles, after
  * `leftoverScanAbandonMs` from its start, when it is abandoned and the queue moves on (a hung /proc read must not stall every later scan). With `skipIfBusy` (the
- * sampler's ticks) a read is not queued at all while one runs. A timed-out or skipped read is a miss, not a failure: the warning is raised only after
+ * sampler's ticks) a read is not queued at all while one runs; a skipped tick is not counted. A timed-out read is a miss, not a failure: the warning is raised only after
  * `leftoverScanMisses` misses in a row, and any table resets the count. A read that throws or returns no table warns at once (no `ps`, no /proc).
  */
 export async function scanWithin(s: Services, wantArgs?: (e: ProcEntry) => boolean, opts: { skipIfBusy?: boolean; onStart?: () => void } = {}): Promise<ProcEntry[] | null> {
@@ -31,7 +31,7 @@ export async function scanWithin(s: Services, wantArgs?: (e: ProcEntry) => boole
     if (st.misses >= s.config().leftoverScanMisses) warnOnce(s, st, `${st.misses} reads in a row took longer than ${SCAN_TIMEOUT_MS / 1000} s`);
     return null;
   };
-  if (opts.skipIfBusy && st.running > 0) return miss();
+  if (opts.skipIfBusy && st.running > 0) return null; // skipped, not a miss: the running read already counts if it times out
   st.running++;
   const prev = st.tail;
   let release!: () => void;

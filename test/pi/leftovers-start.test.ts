@@ -231,30 +231,31 @@ describe("a hung scan cannot wedge the sampler or the exit scan", () => {
     expect(reads).toBe(2);
   });
 
-  it("timed-out or skipped reads warn only after leftoverScanMisses in a row; a table resets the count (#62)", async () => {
+  it("only reads that time out count as misses, not skipped ticks; the warning comes after leftoverScanMisses in a row and a table resets the count (#62)", async () => {
     let hang = true;
     const pending: ((t: ProcEntry[]) => void)[] = [];
     const { e, s, start } = setup(() => (hang ? new Promise<ProcEntry[]>((r) => pending.push(r)) : Promise.resolve([])));
-    s.config = () => ({ ...e.s.config(), leftoverScanMisses: 3 });
+    s.config = () => ({ ...e.s.config(), leftoverScanMisses: 2 });
     e.runner.script([{ at: 600_000, exit: exit0 }]);
     start();
+    const warned = () => e.notices.filter((n) => n.msg.includes("process table"));
     const tick = async (ms: number) => { e.clock.advance(ms); await w6bFlush(); };
-    await tick(2000); await tick(2500); // miss 1 (timed out)
-    await tick(2000); // miss 2 (skipped: the read still runs)
-    expect(e.notices.filter((n) => n.msg.includes("process table"))).toHaveLength(0);
+    await tick(2000); await tick(2500); // read 1 times out: miss 1
+    for (let i = 0; i < 4; i++) await tick(2000); // ticks skipped while read 1 still runs: not misses
+    expect(warned()).toHaveLength(0);
     hang = false;
-    pending.shift()!([]); // the slow read ends
+    pending.shift()!([]); // read 1 ends late
     await w6bFlush();
     await tick(2000); // a table: the count resets
     hang = true;
     await tick(2000); await tick(2500); // miss 1
-    await tick(2000); // miss 2
-    expect(e.notices.filter((n) => n.msg.includes("process table"))).toHaveLength(0);
-    await tick(2000); // miss 3
-    const warned = e.notices.filter((n) => n.msg.includes("process table"));
-    expect(warned).toHaveLength(1);
-    expect(warned[0].msg).toContain("3 reads in a row took longer than 2.5 s");
-    expect(warned[0].msg).toContain("keeps reading");
+    expect(warned()).toHaveLength(0);
+    pending.shift()!([]); // let it end so the next read is not skipped
+    await w6bFlush();
+    await tick(2000); await tick(2500); // miss 2
+    expect(warned()).toHaveLength(1);
+    expect(warned()[0].msg).toContain("2 reads in a row took longer than 2.5 s");
+    expect(warned()[0].msg).toContain("keeps reading");
   });
 
   it("an exit scan that hangs times out and reports nothing", async () => {
