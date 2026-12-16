@@ -142,7 +142,9 @@ describe("handoffText (golden)", () => {
       ].join("\n"),
     );
     const user = handoffText(task({ spec: { ...task().spec, notify: "off" } }), [], "user");
-    expect(user).toContain("The user moved it to the background with ctrl+b");
+    // The key is configurable (pi-bg.json "key"), so the model is not told a key name that may be wrong.
+    expect(user).toContain("The user moved it to the background, so bg4 is running in the background.");
+    expect(user).not.toContain("ctrl+b");
     expect(user).toContain("Notifications are off for it; check with bg_status or bg_wait.");
   });
 });
