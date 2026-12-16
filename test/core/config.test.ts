@@ -61,6 +61,31 @@ describe("leftovers setting", () => {
   });
 });
 
+describe("PI_BG_LEFTOVERS (#54)", () => {
+  it("overrides both config files", () => {
+    const { config, warnings } = parseConfig({ global: { leftovers: "report" }, project: { leftovers: "report" }, env: { PI_BG_LEFTOVERS: "stop" } });
+    expect(config.leftovers).toBe("stop");
+    expect(warnings).toEqual([]);
+    expect(parseConfig({ global: { leftovers: "stop" }, env: { PI_BG_LEFTOVERS: "report" } }).config.leftovers).toBe("report");
+  });
+  it("unset or empty leaves the config value", () => {
+    for (const env of [undefined, {}, { PI_BG_LEFTOVERS: "" }]) {
+      const { config, warnings } = parseConfig({ global: { leftovers: "stop" }, env });
+      expect(config.leftovers).toBe("stop");
+      expect(warnings).toEqual([]);
+    }
+  });
+  it("an invalid value warns once with the variable, the value and the accepted values, and falls back to the config", () => {
+    const { config, warnings } = parseConfig({ project: { leftovers: "stop" }, env: { PI_BG_LEFTOVERS: "kill" } });
+    expect(config.leftovers).toBe("stop");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("PI_BG_LEFTOVERS");
+    expect(warnings[0]).toContain('"kill"');
+    expect(warnings[0]).toContain("report, stop");
+    expect(warnings[0]).toContain("Action:");
+  });
+});
+
 describe("parseConfig warnings", () => {
   const invalid: [string, unknown][] = [
     ["enabled", "yes"], ["bgTimeoutSeconds", -1], ["bgTimeoutSeconds", "30"],

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added: the environment variable `PI_BG_LEFTOVERS` (`report` or `stop`) sets the `leftovers` setting above both config files, so a host that launches Pi, such as pi-pelegate starting a child agent, can choose the policy for that process. Unset or empty changes nothing; an invalid value warns once and the config value is kept (DESIGN section 18.1, #54).
+
 - Changed: tasks that end at the same time, or while a process-table read is running, share one leftover scan instead of one full read each (#63).
 
 - Fixed: a process-table read that outlives its 2.5 s bound is no longer overlapped by the next one; later sampler ticks are skipped and exit scans wait for it. A slow read is a miss, and pi-bg warns only after `leftoverScanMisses` misses in a row (new setting, default 3), so one slow read no longer raises the warning. The warning now says that pi-bg keeps reading (#62).

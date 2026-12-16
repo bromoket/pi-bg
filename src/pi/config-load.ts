@@ -50,7 +50,7 @@ export function loadConfig(pi: ExtensionAPI, ctx: ExtensionContext): { config: B
     const v = pi.getFlag(name);
     if (v !== undefined) flags[name] = v;
   }
-  const parsed = parseConfig({ global, project, flags });
+  const parsed = parseConfig({ global, project, flags, env: { PI_BG_LEFTOVERS: process.env.PI_BG_LEFTOVERS } });
   const all = [...warnings, ...parsed.warnings];
   // A relative logDir would resolve against whichever directory Pi was started in, so cleanup could run on a different directory each session.
   const dir = parsed.config.output.logDir;

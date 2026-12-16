@@ -190,7 +190,7 @@ Parameters: `id: string` (the finished task whose report listed the process), `p
 
 ## 6. Configuration
 
-Precedence, highest first: per-call parameter; `/bg timeout <s>` and `/bg notify <level>` session overrides (in memory only, never persisted); CLI flags `--bg-timeout`, `--bg-notify`, `--no-bg`; project file `.pi/pi-bg.json`, honored only when the project is trusted (`ctx.isProjectTrusted`, when present); global file `pi-bg.json` in Pi's agent directory (`getAgentDir()`); built-in defaults. The file/flag split is the pattern of the surveyed clones (richardgill's own-file config, pringled's settings keys); Pi documents no convention. An own file avoids depending on whether `settings.json` preserves unknown keys (unverified). Location is a coordinator decision (Q5).
+Precedence, highest first: per-call parameter; `/bg timeout <s>` and `/bg notify <level>` session overrides (in memory only, never persisted); CLI flags `--bg-timeout`, `--bg-notify`, `--no-bg`; the environment variable `PI_BG_LEFTOVERS` for the `leftovers` key only (section 18, set by a launching host); project file `.pi/pi-bg.json`, honored only when the project is trusted (`ctx.isProjectTrusted`, when present); global file `pi-bg.json` in Pi's agent directory (`getAgentDir()`); built-in defaults. The file/flag split is the pattern of the surveyed clones (richardgill's own-file config, pringled's settings keys); Pi documents no convention. An own file avoids depending on whether `settings.json` preserves unknown keys (unverified). Location is a coordinator decision (Q5).
 
 Keys and defaults:
 
@@ -492,4 +492,12 @@ Rules:
 - A consumer sees an unknown `v` or unknown `kind` and ignores the message; pi-bg likewise leaves a query with an unknown `v` unanswered.
 - pi-bg never throws from these handlers, and a failing consumer handler does not break pi-bg.
 - With `enabled: false` (`--no-bg`) or inactive (another extension owns `bash`, or Windows), pi-bg does not answer queries, so the caller sees no reply. After `session_shutdown` the listeners are removed (a `/reload` re-runs the factory, which installs them again; with `keepOnReload` the adopted tasks are answered by the new instance). Events are not delivered across that gap, so an adopted task that ends between the old instance's shutdown and the new one's start publishes no `ended`: a consumer should query again after a reload instead of relying on events alone.
+
+### 18.1 Environment for a launching host
+
+A host that starts Pi, such as pi-pelegate launching a child agent, can set pi-bg's policy for that one process without writing a config file the user owns (#54). Version note: added after 0.3.0, independent of the event contract's `v`; a later incompatible change gets a new variable name.
+
+- `PI_BG_LEFTOVERS=report|stop` sets the `leftovers` setting (section 6) above both config files. Unset or empty: the config decides, unchanged. Any other value is ignored with one warning at session start that names the variable, the value and the accepted values, and the config value is kept.
+- pi-bg reads it once per session start (`loadConfig`); changing it in a running Pi has no effect until the next session start or `/reload`.
+- Rejected: the host writing a settings block into the child's `pi-bg.json` (couples the host to pi-bg's file format and locations); one `PI_BG_CONFIG` JSON override (not needed yet; one named variable is easier to document and test).
 

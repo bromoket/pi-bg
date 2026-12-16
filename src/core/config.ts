@@ -156,15 +156,29 @@ function applyFlags(cfg: BgConfig, flags: Partial<Record<string, string | boolea
   }
 }
 
+/** Environment variables a launching host may set (DESIGN section 18, host contract). Read by the glue; an empty value counts as unset. */
+export interface ConfigEnv {
+  PI_BG_LEFTOVERS?: string;
+}
+
+function applyEnv(cfg: BgConfig, env: ConfigEnv | undefined, warnings: string[]): void {
+  const v = env?.PI_BG_LEFTOVERS;
+  if (v === undefined || v === "") return;
+  if (v === "report" || v === "stop") cfg.leftovers = v;
+  else warnings.push(`pi-bg: environment variable PI_BG_LEFTOVERS is ${JSON.stringify(v)} but must be one of report, stop; ignoring it and keeping leftovers = ${JSON.stringify(cfg.leftovers)} from the config. Action: fix or unset PI_BG_LEFTOVERS in the environment that starts Pi.`);
+}
+
 export function parseConfig(sources: {
   global?: unknown;
   project?: unknown;
   flags?: Partial<Record<string, string | boolean>>;
+  env?: ConfigEnv;
 }): { config: BgConfig; warnings: string[] } {
   const config = structuredClone(DEFAULT_CONFIG);
   const warnings: string[] = [];
   applyFile(config, sources.global, "global", warnings);
   applyFile(config, sources.project, "project", warnings);
+  applyEnv(config, sources.env, warnings); // above the files: a host sets the policy for the one Pi process it launches (#54)
   applyFlags(config, sources.flags, warnings);
   // Cross-field: a default wait longer than the maximum is clamped to the maximum.
   if (config.wait.defaultTimeoutSeconds > config.wait.maxTimeoutSeconds) {
