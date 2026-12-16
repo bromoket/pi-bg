@@ -93,10 +93,12 @@ const HAVE_PROC = process.platform === "linux" && existsSync("/proc/self/stat");
 export const IDENTIFY_POLL_MS = HAVE_PROC ? 500 : 5000;
 
 /** Reads one process: its row, null when no such process, undefined when the read failed (the answer is then `unknown`, never a guess). */
-function readOne(pid: number): ProcEntry | null | undefined {
+function readOne(pid: number, readProc: (path: string) => string): ProcEntry | null | undefined {
   if (HAVE_PROC) {
     try {
-      return parseProcStat(readFileSync(`/proc/${pid}/stat`, "utf8"), readFileSync(`/proc/${pid}/cmdline`, "utf8")) ?? undefined;
+      // Only `stat`: identity is its state and start time. `cmdline` waits on the target's memory-map lock and stalled this synchronous read for
+      // hundreds of milliseconds per call against a process that maps and unmaps memory heavily (#60).
+      return parseProcStat(readProc(`/proc/${pid}/stat`), "") ?? undefined;
     } catch (e) {
       return (e as NodeJS.ErrnoException).code === "ENOENT" || (e as NodeJS.ErrnoException).code === "ESRCH" ? null : undefined;
     }
@@ -110,10 +112,11 @@ function readOne(pid: number): ProcEntry | null | undefined {
   }
 }
 
-export function createIdentify(): ProcIdentify | null {
+/** `readProc` reads one /proc file synchronously (tests pass a fake). */
+export function createIdentify(readProc: (path: string) => string = (path) => readFileSync(path, "utf8")): ProcIdentify | null {
   if (process.platform === "win32") return null;
   return (pid, start) => {
-    const entry = readOne(pid);
+    const entry = readOne(pid, readProc);
     return entry === undefined ? "unknown" : compareIdentity(entry, start);
   };
 }

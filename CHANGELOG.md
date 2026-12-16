@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: on Linux the identity check of an adopted task or a leftover reads only `/proc/<pid>/stat`, as documented. It also read `cmdline`, which waits on the target's memory-map lock, so polling a process that maps and unmaps memory heavily froze the session for up to seconds at a time (#60).
+
 ## [0.3.0] - 2026-12-12
 
 - Changed: tested against Pi 1.10.0 (the lockfile and the gated suites).
