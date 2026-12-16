@@ -1,6 +1,6 @@
 {
   "name": "@jszaday/pi-bg",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "type": "module",
   "description": "Background tasks for the Pi coding agent: move long-running bash commands to the background, then check, wait for, and kill them.",

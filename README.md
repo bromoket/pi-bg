@@ -6,7 +6,7 @@
 
 Background tasks for the [pi coding agent](https://github.com/earendil-works/pi) (`pi-coding-agent`). Pi's built-in `bash` tool blocks the agent until a command ends, so a dev server, a long build or a slow test run either stalls the session or has to be killed. pi-bg moves a running command to the background while the agent keeps working, and gives the agent tools to check on it, wait for it and stop it.
 
-Version 0.3.0. POSIX only: Linux and macOS, not Windows.
+Version 0.4.0. POSIX only: Linux and macOS, not Windows.
 
 ## Why use it
 
@@ -102,7 +102,7 @@ The tests are unit tests (Vitest, `npm run check`) and a gated suite that runs t
 
 ## Status
 
-Version 0.3.0, tested against pi 1.10.0, on Linux and macOS (Windows is not supported). CI runs the typecheck and unit tests on ubuntu and macOS; the gated tests against a real pi run weekly. To report a vulnerability, see [SECURITY.md](https://github.com/jszaday/pi-bg/blob/main/SECURITY.md). Task logs are written unencrypted under the system temporary directory. Bugs and open work are in the [issues](https://github.com/jszaday/pi-bg/issues).
+Version 0.4.0, tested against pi 1.10.0, on Linux and macOS (Windows is not supported). CI runs the typecheck and unit tests on ubuntu and macOS; the gated tests against a real pi run weekly. To report a vulnerability, see [SECURITY.md](https://github.com/jszaday/pi-bg/blob/main/SECURITY.md). Task logs are written unencrypted under the system temporary directory. Bugs and open work are in the [issues](https://github.com/jszaday/pi-bg/issues).
 
 ## License
 

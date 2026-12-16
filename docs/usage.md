@@ -13,7 +13,7 @@ pi install npm:@jszaday/pi-bg
 From git, pinned to a release tag:
 
 ```
-pi install git:github.com/jszaday/pi-bg@v0.3.0
+pi install git:github.com/jszaday/pi-bg@v0.4.0
 ```
 
 From git, latest `main`:
