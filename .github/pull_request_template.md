@@ -6,7 +6,8 @@
 
 - [ ] This is one logical change.
 - [ ] No drive-by edits: no unrelated cleanup, reformatting or tool churn.
-- [ ] Docs (and the CHANGELOG, if user-visible) are updated in the same change.
+- [ ] Docs are updated in the same change. Don't edit `CHANGELOG.md`.
+- [ ] Describe the user-visible change in "What and why" (a maintainer writes the changelog entry).
 - [ ] I ran `npm run check`. Anything that skipped is noted below; a skip is not a pass.
 
 ## Test that fails without this change

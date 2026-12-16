@@ -6,7 +6,8 @@ pi-bg is maintained by one person, so review is best-effort. The design of recor
 
 - **Small and focused.** One logical change per pull request, and each commit builds and passes the checks on its own. Send groundwork (a refactor, a new interface) first.
 - **No drive-by changes.** No unrelated cleanup, reformatting or tool churn in the same change.
-- **Docs in the same change.** If behavior, configuration or a documented fact changes, update the docs and the [CHANGELOG](CHANGELOG.md) in the same commit.
+- **Docs in the same change.** If behavior, configuration or a documented fact changes, update the docs in the same commit.
+- **Don't edit `CHANGELOG.md`.** Describe the user-visible change in the PR description and a maintainer adds the entry when merging. This keeps open PRs from conflicting with each other.
 - **A test that fails without the change.** A bug fix or behavior change comes with one.
 - **No new runtime dependency without discussion.** Open an issue first.
 
@@ -30,6 +31,10 @@ Report security problems privately, not in an issue: see [SECURITY.md](SECURITY.
 ## AI-assisted contributions
 
 Contributions prepared with AI assistance are held to the same bar, because review checks the change, not how it was produced. You are accountable for every line you submit and should understand it well enough to defend it.
+
+## Merging external PRs (maintainers)
+
+Add the changelog entry from the PR description in a follow-up commit on `main`, or as a maintainer edit on the PR branch before merging. The maintainer's own PRs update `CHANGELOG.md` in the same change.
 
 ## Merging and license
 
