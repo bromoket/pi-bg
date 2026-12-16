@@ -166,6 +166,8 @@ export interface BgConfig {
   maxRunningTasks: number;
   /** Process-table reads for leftover reporting that may time out in a row before pi-bg warns that the table cannot be read (#62). */
   leftoverScanMisses: number;
+  /** After this long a process-table read that has not settled is abandoned, so the next read can start (#62). */
+  leftoverScanAbandonMs: number;
   kill: { termGraceMs: number };
   lifecycle: { keepOnReload: boolean };
   /** What happens to a leftover process nobody adopted when its adoption window closes (issue #46): `report` leaves it running (default), `stop` sends TERM, waits kill.termGraceMs, then KILL. */

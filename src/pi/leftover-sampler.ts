@@ -17,7 +17,8 @@ export const SCAN_TIMEOUT_MS = 2500;
  * One bounded table read: the table, or null when the read failed, threw or timed out. Used by the sampler and the exit scan; null when no scanner is
  * configured. `wantArgs` picks the rows whose command line is read (see `ProcScan`).
  *
- * Reads never overlap (#62): a read that outlives its bound keeps running, and the next one starts only after it ends. With `skipIfBusy` (the
+ * Reads never overlap (#62): a read that outlives its bound keeps running, and the next one starts only after it ends or, if it never settles, after
+ * `leftoverScanAbandonMs` from its start, when it is abandoned and the queue moves on (a hung /proc read must not stall every later scan). With `skipIfBusy` (the
  * sampler's ticks) a read is not queued at all while one runs. A timed-out or skipped read is a miss, not a failure: the warning is raised only after
  * `leftoverScanMisses` misses in a row, and any table resets the count. A read that throws or returns no table warns at once (no `ps`, no /proc).
  */
@@ -35,11 +36,23 @@ export async function scanWithin(s: Services, wantArgs?: (e: ProcEntry) => boole
   const prev = st.tail;
   let release!: () => void;
   st.tail = new Promise<void>((r) => (release = r));
+  let ended = false;
+  let abandon: TimerHandle | undefined;
+  /** The read settled or was abandoned: free the queue once. */
+  const end = (): void => {
+    if (ended) return;
+    ended = true;
+    if (abandon !== undefined) s.clock.clearTimeout(abandon);
+    st.running--;
+    release();
+  };
   const read = prev.then(() => {
     opts.onStart?.();
+    abandon = s.clock.setTimeout(end, s.config().leftoverScanAbandonMs);
+    (abandon as { unref?: () => void } | undefined)?.unref?.();
     return procs(wantArgs);
   });
-  void read.then(release, release).finally(() => st.running--);
+  void read.then(end, end);
   let timer: TimerHandle | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
     timer = s.clock.setTimeout(() => resolve("timeout"), SCAN_TIMEOUT_MS);

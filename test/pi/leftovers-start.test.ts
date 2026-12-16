@@ -217,6 +217,20 @@ describe("a hung scan cannot wedge the sampler or the exit scan", () => {
     expect(reads).toBe(2);
   });
 
+  it("a read that never settles is abandoned after leftoverScanAbandonMs, so the queue moves on and sampling resumes (#62)", async () => {
+    let reads = 0;
+    const { e, s, start } = setup(() => (reads++, new Promise<ProcEntry[]>(() => {})));
+    s.config = () => ({ ...e.s.config(), leftoverScanAbandonMs: 10_000 });
+    e.runner.script([{ at: 600_000, exit: exit0 }]);
+    start();
+    const tick = async (ms: number) => { e.clock.advance(ms); await w6bFlush(); };
+    await tick(2000); // read 1 starts at t=2000 and never settles
+    for (let t = 2000; t < 11_500; t += 500) await tick(500);
+    expect(reads).toBe(1); // still within its abandon bound: no second read
+    for (let i = 0; i < 6; i++) await tick(500); // past t=12000 the read is abandoned; the next tick starts read 2
+    expect(reads).toBe(2);
+  });
+
   it("timed-out or skipped reads warn only after leftoverScanMisses in a row; a table resets the count (#62)", async () => {
     let hang = true;
     const pending: ((t: ProcEntry[]) => void)[] = [];
