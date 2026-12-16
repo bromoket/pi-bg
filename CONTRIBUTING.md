@@ -2,6 +2,8 @@
 
 pi-bg is maintained by one person, so review is best-effort. The design of record is [DESIGN.md](DESIGN.md); the overview is in the [README](README.md) and the reference in [docs/usage.md](docs/usage.md).
 
+Everyone taking part in this project, in issues, pull requests and discussions, is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Before you open a pull request
 
 - **Small and focused.** One logical change per pull request, and each commit builds and passes the checks on its own. Send groundwork (a refactor, a new interface) first.
@@ -34,7 +36,7 @@ Contributions prepared with AI assistance are held to the same bar, because revi
 
 ## Merging external PRs (maintainers)
 
-Add the changelog entry from the PR description in a follow-up commit on `main`, or as a maintainer edit on the PR branch before merging. The maintainer's own PRs update `CHANGELOG.md` in the same change.
+Add the changelog entry from the PR description in a follow-up commit on `main`, or as a maintainer edit on the PR branch before merging. Also add or update the contributor's line in [CONTRIBUTORS.md](CONTRIBUTORS.md) at merge, following the criteria at its top. The maintainer's own PRs update `CHANGELOG.md` in the same change.
 
 ## Merging and license
 

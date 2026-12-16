@@ -98,6 +98,7 @@ The tests are unit tests (Vitest, `npm run check`) and a gated suite that runs t
 - [Prior art](https://github.com/jszaday/pi-bg/blob/main/docs/prior_art.md)
 - [CHANGELOG.md](https://github.com/jszaday/pi-bg/blob/main/CHANGELOG.md)
 - [CONTRIBUTING.md](https://github.com/jszaday/pi-bg/blob/main/CONTRIBUTING.md)
+- [Code of conduct](https://github.com/jszaday/pi-bg/blob/main/CODE_OF_CONDUCT.md) and [community contributors](https://github.com/jszaday/pi-bg/blob/main/CONTRIBUTORS.md)
 
 ## Status
 
