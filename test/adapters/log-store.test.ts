@@ -189,6 +189,18 @@ describe("fs log store", () => {
     expect(fs.readFileSync(target, "utf8")).toBe("keep");
   });
 
+  it("refuses an owner.pid that is a symbolic link and writes nothing through it", () => {
+    const base = tmp();
+    const target = join(tmp(), "victim");
+    fs.writeFileSync(target, "keep");
+    fs.mkdirSync(join(base, "s"), { recursive: true, mode: 0o700 });
+    fs.symlinkSync(target, join(base, "s", "owner.pid"));
+    const s = createFsLogStore({ baseDir: base, sessionId: "s", maxLogBytes: 1e6 });
+    const w = s.open("bg1");
+    expect("error" in w && w.error).toMatch(/Cannot create log directory/);
+    expect(fs.readFileSync(target, "utf8")).toBe("keep");
+  });
+
   it("refuses a session directory that is a symbolic link", () => {
     const base = tmp();
     const elsewhere = tmp();

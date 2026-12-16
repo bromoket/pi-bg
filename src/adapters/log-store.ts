@@ -64,7 +64,9 @@ export function createFsLogStore(opts: { baseDir: string; sessionId: string; max
         return `Refusing to use log directory ${sessionDir}: it is ${st.isSymbolicLink() ? "a symbolic link" : "not a directory"}. Remove it, or set output.logDir to a directory you own.`;
       }
       nodeFs.chmodSync(sessionDir, 0o700);
-      nodeFs.writeFileSync(join(sessionDir, "owner.pid"), String(process.pid), { mode: 0o600 });
+      // writeFileSync would follow a link planted at owner.pid and truncate its target.
+      const pidFd = nodeFs.openSync(join(sessionDir, "owner.pid"), nodeFs.constants.O_WRONLY | nodeFs.constants.O_CREAT | nodeFs.constants.O_TRUNC | (nodeFs.constants.O_NOFOLLOW ?? 0), 0o600);
+      try { nodeFs.writeSync(pidFd, String(process.pid)); } finally { nodeFs.closeSync(pidFd); }
       dirReady = true;
       return undefined;
     } catch (e) {
